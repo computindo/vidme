@@ -37,6 +37,25 @@ pub async fn find_recent_duplicate(pool: &SqlitePool, title: &str) -> Result<Opt
     .await
 }
 
+// vidme-webdav-dedup (05-12-26): kunci judul+ukuran untuk jalur WebDAV yang tak
+// punya dedup sama sekali. Retry client setelah PUT pertama sukses-di-server
+// (client lapor gagal krn timeout) membuat file identik kedua yang dulu selalu
+// terimpor jadi baris ganda. Title+size sebagai kunci murah tanpa migrasi;
+// upgrade path bila terbukti false-positive: kolom content_hash SHA-256.
+pub async fn find_duplicate_by_title_size(
+    pool: &SqlitePool,
+    title: &str,
+    size_bytes: i64,
+) -> Result<Option<Video>, sqlx::Error> {
+    sqlx::query_as::<_, Video>(
+        "SELECT * FROM videos WHERE title = ? AND size_bytes = ? LIMIT 1"
+    )
+    .bind(title)
+    .bind(size_bytes)
+    .fetch_optional(pool)
+    .await
+}
+
 pub async fn insert_video(
     pool: &SqlitePool,
     id: &str,

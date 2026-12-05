@@ -84,11 +84,6 @@ pub async fn create_upload(
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
-    let chunk_path = format!("{}/{}", chunk_dir, upload_id);
-    let _ = File::create(&chunk_path)
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-
     let (filename, folder_id, title) = if let Some(meta_header) = headers.get("upload-metadata") {
         if let Ok(meta_str) = meta_header.to_str() {
             parse_tus_metadata(meta_str)
@@ -99,20 +94,47 @@ pub async fn create_upload(
         ("upload.mp4".into(), None, "untitled".into())
     };
 
-    // vidme-anti-duplicate: 1. Cek in-flight TUS upload yang sedang berlangsung
+    // vidme-tus-resume (05-12-26): POST idempotent. Upload dengan dup_key yang masih
+    // in-flight dilanjutkan: balas 201 + Location upload LAMA + Upload-Offset server
+    // (client langsung HEAD/PATCH dari offset itu). Dulu di sini 409 "currently
+    // uploading" mengunci retry file sama s.d. 3600s (jalur gagal client tak pernah
+    // DELETE) -> gejala "TUS nggak jalan sama sekali setelah gagal sekali".
+    // Pola store = otoritas state ala fileloft (handler/post.rs), versi minimal.
     let dup_key = format!("{}::{}", title, upload_length).to_lowercase();
     {
         let mut in_flight = state.in_flight_uploads.lock().await;
-        in_flight.retain(|_, time| time.elapsed() < std::time::Duration::from_secs(3600));
-        if in_flight.contains_key(&dup_key) {
-            tracing::warn!("TUS duplicate in-flight upload rejected: '{}'", title);
-            return Err((
-                StatusCode::CONFLICT,
-                "Conflict: Video currently uploading\n".to_string(),
-            ));
+        in_flight.retain(|_, (_, time)| time.elapsed() < std::time::Duration::from_secs(3600));
+        if let Some((existing_id, _)) = in_flight.get(&dup_key).cloned() {
+            let existing_path = format!("{}/{}", chunk_dir, existing_id);
+            if tokio::fs::try_exists(&existing_path).await.unwrap_or(false) {
+                let existing_offset = tokio::fs::metadata(&existing_path)
+                    .await
+                    .map(|m| m.len())
+                    .unwrap_or(0);
+                tracing::info!(
+                    "TUS create resumed (idempotent): '{}' -> {} @ offset {}",
+                    title,
+                    existing_id,
+                    existing_offset
+                );
+                return Ok(Response::builder()
+                    .status(StatusCode::CREATED)
+                    .header("Tus-Resumable", TUS_VERSION)
+                    .header(header::LOCATION, format!("/api/upload/tus/{}", existing_id))
+                    .header("Upload-Length", upload_length.to_string())
+                    .header("Upload-Offset", existing_offset.to_string())
+                    .header(
+                        header::ACCESS_CONTROL_EXPOSE_HEADERS,
+                        "Location, Tus-Resumable, Upload-Offset, Upload-Length",
+                    )
+                    .body(axum::body::Body::empty())
+                    .unwrap());
+            }
+            // Chunk lama hilang dari disk -> kunci basi, bersihkan lalu buat baru.
+            in_flight.remove(&dup_key);
         }
 
-        // vidme-anti-duplicate: 2. Cek DB jika video sudah selesai/sedang transcode (< 10 menit)
+        // vidme-anti-duplicate: cek DB jika video sudah selesai/sedang transcode (< 10 menit)
         if let Ok(Some(_)) = db::videos::find_recent_duplicate(&state.pool, &title).await {
             tracing::warn!("TUS duplicate recent upload rejected: '{}'", title);
             return Err((
@@ -121,8 +143,16 @@ pub async fn create_upload(
             ));
         }
 
-        in_flight.insert(dup_key.clone(), std::time::Instant::now());
+        in_flight.insert(
+            dup_key.clone(),
+            (upload_id.clone(), std::time::Instant::now()),
+        );
     }
+
+    let chunk_path = format!("{}/{}", chunk_dir, upload_id);
+    let _ = File::create(&chunk_path)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     let video_id = Uuid::new_v4().to_string();
     let meta_obj = TusUploadMeta {

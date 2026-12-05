@@ -136,12 +136,17 @@ export async function uploadTusFile(file, folderId, onProgress, signal, customTi
     throw new Error('Server tidak memberikan Location header');
   }
 
+  // vidme-tus-server-offset (05-12-26): offset otoritas = server. POST idempotent
+  // bisa membalas Upload-Offset > 0 (resume upload lama) — mulai dari sana,
+  // bukan 0. PATCH sukses juga membaca Upload-Offset respons 204.
+  const resumedOffset = parseInt(createRes.headers.get('Upload-Offset') || '0', 10) || 0;
+
   // vidme-tus-resync (25-11-26): rewrite loop chunk — root cause "jalan 4MB lalu mati"
   // = resync 409 lama mengganti `offset` TAPI tetap mengirim `chunkBlob` potongan LAMA
   // → byte duplikat → desync permanen → 409 terus-menerus. Sekarang: potongan SELALU
   // di-slice ulang dari offset terkini, watchdog per chunk, backoff retry, HEAD resync
   // setelah network error, dan 4xx permanen (selain 429) tidak di-retry.
-  let offset = 0;
+  let offset = resumedOffset;
   let speedEma = 0;
   let lastChunkSpeed = 0; // vidme-tus-chunk: keputusan chunk pakai kecepatan potongan terakhir
   let chunkIndex = 0;
@@ -197,7 +202,9 @@ export async function uploadTusFile(file, folderId, onProgress, signal, customTi
           lastChunkSpeed = instantSpeed;
           speedEma = speedEma === 0 ? instantSpeed : 0.7 * speedEma + 0.3 * instantSpeed;
           chunkIndex++;
-          offset = chunkEnd;
+          // vidme-tus-server-offset: percaya header server, bukan hitung lokal.
+          const srvOffset = parseInt(patchRes.headers.get('Upload-Offset') || '', 10);
+          offset = Number.isFinite(srvOffset) ? srvOffset : chunkEnd;
 
           console.debug('[tus] chunk', {
             chunkIndex,
@@ -226,6 +233,9 @@ export async function uploadTusFile(file, folderId, onProgress, signal, customTi
 
         // 4xx permanen (selain 429) tidak di-retry — sesuai perilaku Node lama
         if (patchRes.status >= 400 && patchRes.status < 500 && patchRes.status !== 429) {
+          // vidme-tus-cleanup (05-12-26): DELETE dulu agar kunci in-flight server
+          // lepas — tanpa ini retry file sama terkunci (dulu 409 s.d. 1 jam).
+          await abortTusUpload(location);
           throw new Error(`Upload ditolak server (HTTP ${patchRes.status})`);
         }
         // 5xx / 429 → jatuh ke backoff + retry di bawah
@@ -244,6 +254,7 @@ export async function uploadTusFile(file, folderId, onProgress, signal, customTi
           /* HEAD gagal → pakai offset lokal */
         }
         if (attempt >= MAX_ATTEMPTS) {
+          await abortTusUpload(location);
           throw new Error(`Upload terputus pada offset ${offset} setelah ${MAX_ATTEMPTS}x percobaan: ${err.message}`);
         }
       } finally {
@@ -257,6 +268,7 @@ export async function uploadTusFile(file, folderId, onProgress, signal, customTi
     }
 
     if (!landed) {
+      await abortTusUpload(location);
       throw new Error(`Upload terputus pada offset ${offset}`);
     }
   }
