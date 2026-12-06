@@ -105,6 +105,8 @@ pub async fn webdav_handler(
     req: Request,
 ) -> Response {
     if !check_auth(&headers, &state) {
+        // vidme-audit-log (06-12-26): auth gagal tercatat (tanpa kredensial).
+        tracing::warn!("WebDAV auth failed: {}", req.uri().path());
         return auth_challenge();
     }
 
@@ -161,11 +163,17 @@ pub async fn webdav_handler(
             };
             if fs::try_exists(&target_path).await.unwrap_or(false) {
                 if let Ok(meta) = fs::metadata(&target_path).await {
-                    if meta.is_dir() {
+                    let is_dir = meta.is_dir();
+                    if is_dir {
                         let _ = fs::remove_dir_all(&target_path).await;
                     } else {
                         let _ = fs::remove_file(&target_path).await;
                     }
+                    tracing::info!(
+                        "WebDAV deleted: {} ({})",
+                        sub_path,
+                        if is_dir { "dir" } else { "file" }
+                    );
                     return Response::builder()
                         .status(StatusCode::NO_CONTENT)
                         .body(Body::empty())
@@ -305,6 +313,8 @@ async fn handle_mkcol(state: &AppState, inbox_dir: &str, sub_path: &str) -> Resp
 
     let _ = fs::create_dir_all(&dir_path).await;
 
+    tracing::info!("WebDAV MKCOL: {}", sub_path);
+
     // Insert ke DB folders
     let folder_id = Uuid::new_v4().to_string();
     let _ = db::folders::create_folder(&state.pool, &folder_id, folder_name, None).await;
@@ -416,11 +426,15 @@ async fn handle_put(
 
     if let Err(e) = fs::rename(&tmp_path, &target_path).await {
         let _ = fs::remove_file(&tmp_path).await;
+        tracing::error!("WebDAV PUT rename failed: {} ({})", sub_path, e);
         return Response::builder()
             .status(StatusCode::INTERNAL_SERVER_ERROR)
             .body(Body::from(e.to_string()))
             .unwrap();
     }
+
+    let final_size = fs::metadata(&target_path).await.map(|m| m.len()).unwrap_or(0);
+    tracing::info!("WebDAV PUT complete: {} ({} bytes)", sub_path, final_size);
 
     Response::builder()
         .status(StatusCode::CREATED)

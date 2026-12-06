@@ -155,6 +155,13 @@ pub async fn create_upload(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     let video_id = Uuid::new_v4().to_string();
+
+    // vidme-audit-log (06-12-26): sesi baru tercipta (jalur resume sudah dilog di atas).
+    tracing::info!(
+        "TUS create: {} '{}' length={} folder={:?}",
+        upload_id, title, upload_length, folder_id
+    );
+
     let meta_obj = TusUploadMeta {
         upload_length,
         video_id,
@@ -238,6 +245,10 @@ pub async fn upload_chunk(
 
     let current_offset = current_meta.len();
     if client_offset != current_offset {
+        tracing::warn!(
+            "TUS chunk offset mismatch: {} client={} server={}",
+            id, client_offset, current_offset
+        );
         return Err((
             StatusCode::CONFLICT,
             format!(
@@ -262,6 +273,14 @@ pub async fn upload_chunk(
     drop(file);
 
     let new_offset = current_offset + body.len() as u64;
+
+    // vidme-audit-log (06-12-26): info! per chunk — alat debug TUS (masalah
+    // sejak v0.1.2 belum teratasi). WAJIB dihapus/diturunkan setelah TUS
+    // terbukti benar pasca-merge ke main (tracker: WIKI/left task.md §vidme).
+    tracing::info!(
+        "TUS chunk: {} offset {} -> {}",
+        id, current_offset, new_offset
+    );
 
     // Cek apakah upload sudah lengkap
     let meta_str = tokio::fs::read_to_string(&meta_path).await.unwrap_or_default();
@@ -374,14 +393,26 @@ pub async fn terminate_upload(
     let chunk_path = format!("{}/tus-chunks/{}", state.config.storage_path, id);
     let meta_path = format!("{}/tus-chunks/{}.meta", state.config.storage_path, id);
 
+    let mut term_title = String::new();
+    let mut term_offset: u64 = 0;
     if let Ok(meta_str) = tokio::fs::read_to_string(&meta_path).await {
         if let Ok(meta_info) = serde_json::from_str::<TusUploadMeta>(&meta_str) {
+            term_title = meta_info.title.clone();
             if let Some(ref dk) = meta_info.dup_key {
                 let mut in_flight = state.in_flight_uploads.lock().await;
                 in_flight.remove(dk);
             }
         }
     }
+    if let Ok(m) = tokio::fs::metadata(&chunk_path).await {
+        term_offset = m.len();
+    }
+
+    // vidme-audit-log (06-12-26): terminate tercatat.
+    tracing::info!(
+        "TUS terminate: {} '{}' last_offset={}",
+        id, term_title, term_offset
+    );
 
     let _ = tokio::fs::remove_file(&chunk_path).await;
     let _ = tokio::fs::remove_file(&meta_path).await;
