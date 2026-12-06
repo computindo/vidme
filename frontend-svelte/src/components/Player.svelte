@@ -33,29 +33,16 @@
 
   let tagInput = $state("");
 
-  // vidme-player-ui (05-12-26): CSS/UI only — engine tetap <video> native.
-  // State kontrol baru ala jellyfin-web: buffering, tooltip seek, flash tengah,
-  // speed menu, volume slider (state `volume` sebelumnya tak terpakai).
+  // vidme-player-ui (05-12-26, revisi 06-12-26): CSS/UI only — engine tetap
+  // <video> native. State kontrol: buffering, tooltip seek, volume slider
+  // (state `volume` sebelumnya tak terpakai). Flash tengah + speed menu + PiP
+  // dihapus 06-12-26 per keputusan user (referensi murni tanpa ketiganya);
+  // klik 1x tetap toggle play/pause.
   const SKIP_BIG = 10;
   let isBuffering = $state(false);
   let hoverTime = $state(null);
   let hoverLeftPct = $state(0);
-  let showSpeedMenu = $state(false);
-  let playbackRate = $state(1.0);
-  let centerFlash = $state(null); // 'play' | 'pause'
-  let centerFlashTimer = null;
-  let isPip = $state(false);
   let bufferedEnd = $state(0);
-
-  const SPEEDS = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
-
-  function setPlaybackRate(rate) {
-    if (!videoEl) return;
-    playbackRate = rate;
-    if (!isHolding2x) videoEl.playbackRate = rate;
-    showSpeedMenu = false;
-    resetControlsTimeout();
-  }
 
   function setVolume(v) {
     if (!videoEl) return;
@@ -65,23 +52,6 @@
       videoEl.muted = false;
       isMuted = false;
     }
-  }
-
-  function showCenterFlash(kind) {
-    clearTimeout(centerFlashTimer);
-    centerFlash = kind;
-    centerFlashTimer = setTimeout(() => (centerFlash = null), 450);
-  }
-
-  function togglePip() {
-    if (!videoEl) return;
-    if (document.pictureInPictureElement) {
-      document.exitPictureInPicture().catch(() => {});
-      isPip = false;
-    } else if (videoEl.requestPictureInPicture) {
-      videoEl.requestPictureInPicture().then(() => (isPip = true)).catch(() => {});
-    }
-    resetControlsTimeout();
   }
 
   function handleProgress() {
@@ -119,10 +89,8 @@
     }
     if (videoEl.paused) {
       videoEl.play().catch(() => {});
-      showCenterFlash("play");
     } else {
       videoEl.pause();
-      showCenterFlash("pause");
     }
     resetControlsTimeout();
   }
@@ -241,6 +209,13 @@
 
   function handleKeyDown(e) {
     if (isEditingTitle) return;
+    // Spasi di dalam input/textarea/select/contenteditable = ketik biasa,
+    // bukan toggle (input tag di bawah player). Tombol yang berfokus men-toggle
+    // sendiri via aktivasi native — jangan dobel lewat handler ini.
+    const target = e.target;
+    const tag = target?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) return;
+    if (e.key === " " && tag === "BUTTON") return;
 
     switch (e.key.toLowerCase()) {
       case " ":
@@ -323,7 +298,6 @@
     clearTimeout(holdTimer);
     clearTimeout(controlsTimeout);
     clearTimeout(feedbackTimer);
-    clearTimeout(centerFlashTimer);
   });
 </script>
 
@@ -387,14 +361,6 @@
       </div>
     {/if}
 
-    {#if centerFlash}
-      <div class="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
-        <div class="flex h-20 w-20 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm shadow-lg animate-ping">
-          <span class="material-symbols text-5xl">{centerFlash === 'play' ? 'play_arrow' : 'pause'}</span>
-        </div>
-      </div>
-    {/if}
-
     <div
       class="absolute inset-0 flex flex-col justify-between bg-gradient-to-t from-black/85 via-transparent to-black/50 p-4 transition-opacity duration-300 {showControls || !isPlaying ? 'opacity-100 z-20 pointer-events-auto' : 'opacity-0 pointer-events-none'}"
     >
@@ -408,12 +374,12 @@
       </div>
 
       <!-- Surface: klik 1x = toggle play/pause; dblclick kiri/kanan = seek 10s;
-           hold tengah >250ms = 2x (fitur Vidme dipertahankan). -->
+           hold tengah >250ms = 2x (fitur Vidme dipertahankan).
+           Zona tanpa tabindex/role button (06-12-26): dulu outline kotak putih
+           muncul setelah klik karena zona berfokus; keyboard ditangani global. -->
       <div class="flex-1 w-full flex items-stretch pointer-events-auto">
         <!-- Zona Kiri: Mundur 10s saat klik 2x -->
         <div
-          role="button"
-          tabindex="0"
           aria-label="Mundur 10 detik (klik 2x)"
           class="w-[30%] cursor-pointer flex items-center justify-start select-none"
           onclick={handleSurfaceClick}
@@ -422,29 +388,21 @@
             skipTime(-SKIP_BIG);
             showSkipFeedback("-10s", "left");
           }}
-          onkeydown={(e) => (e.key === " " || e.key === "Enter") && togglePlay()}
         ></div>
 
-        <!-- Zona Tengah: klik 1x = play/pause -->
+        <!-- Zona Tengah: klik 1x = play/pause; ikon overlay kecil (keputusan user A) -->
         <div
-          role="button"
-          tabindex="0"
           aria-label="Putar atau jeda"
           class="flex-1 cursor-pointer flex items-center justify-center select-none"
           onclick={handleSurfaceClick}
-          onkeydown={(e) => (e.key === " " || e.key === "Enter") && togglePlay()}
         >
           {#if !isPlaying}
-            <div class="flex h-16 w-16 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm transition-transform hover:scale-110 shadow-lg">
-              <span class="material-symbols text-4xl">play_arrow</span>
-            </div>
+            <span class="material-symbols pointer-events-none text-2xl text-white drop-shadow-lg">play_arrow</span>
           {/if}
         </div>
 
         <!-- Zona Kanan: Maju 10s saat klik 2x -->
         <div
-          role="button"
-          tabindex="0"
           aria-label="Maju 10 detik (klik 2x)"
           class="w-[30%] cursor-pointer flex items-center justify-end select-none"
           onclick={handleSurfaceClick}
@@ -453,7 +411,6 @@
             skipTime(SKIP_BIG);
             showSkipFeedback("+10s", "right");
           }}
-          onkeydown={(e) => (e.key === " " || e.key === "Enter") && togglePlay()}
         ></div>
       </div>
 
@@ -465,7 +422,7 @@
           aria-valuemin="0"
           aria-valuemax={duration || 100}
           aria-valuenow={currentTime || 0}
-          class="group/timeline relative flex h-5 w-full cursor-pointer items-center touch-none"
+          class="group/timeline relative flex h-5 w-full cursor-pointer items-center touch-none outline-none"
           onpointerdown={handleScrubberPointerDown}
           onpointermove={(e) => { handleScrubberPointerMove(e); handleScrubberHover(e); }}
           onpointerup={handleScrubberPointerUp}
@@ -542,37 +499,6 @@
             <span class="text-xs font-medium text-slate-300">
               {fmt(currentTime)} / {fmt(duration)}
             </span>
-
-            <a
-              href={`/download/${appState.activeVideoId}`}
-              class="flex items-center justify-center text-white/80 hover:text-white"
-              title="Download Video"
-            >
-              <span class="material-symbols text-xl">download</span>
-            </a>
-
-            <div class="relative">
-              <button onclick={() => (showSpeedMenu = !showSpeedMenu)} class="flex items-center justify-center text-white/80 hover:text-white" title="Kecepatan putar">
-                <span class="material-symbols text-xl">speed</span>
-              </button>
-              {#if showSpeedMenu}
-                <div class="absolute bottom-full right-0 mb-2 w-32 overflow-hidden rounded-xl border border-white/10 bg-black/90 py-1 shadow-xl backdrop-blur-md">
-                  {#each SPEEDS as s (s)}
-                    <button
-                      onclick={() => setPlaybackRate(s)}
-                      class="flex w-full items-center justify-between px-3 py-1.5 text-xs text-white/85 hover:bg-white/10 {playbackRate === s ? 'text-indigo-300 font-semibold' : ''}"
-                    >
-                      <span>{s}×</span>
-                      {#if playbackRate === s}<span class="material-symbols text-sm">check</span>{/if}
-                    </button>
-                  {/each}
-                </div>
-              {/if}
-            </div>
-
-            <button onclick={togglePip} class="flex items-center justify-center text-white/80 hover:text-white" title="Picture-in-picture">
-              <span class="material-symbols text-xl">{isPip ? 'picture_in_picture_alt' : 'picture_in_picture'}</span>
-            </button>
 
             <button onclick={toggleFullscreen} class="flex items-center justify-center text-white hover:text-indigo-400" title="Fullscreen (F)">
               <span class="material-symbols text-xl">

@@ -335,7 +335,7 @@ export async function bulkRemoveFromAlbum(ids, albumId) {
 export async function bulkMoveFolder(ids, folderId) {
   if (!ids || ids.length === 0) return;
   try {
-    await Promise.all(
+    const responses = await Promise.all(
       ids.map((id) =>
         fetch(`/api/videos/${id}`, {
           method: 'PATCH',
@@ -344,13 +344,20 @@ export async function bulkMoveFolder(ids, folderId) {
         })
       )
     );
+    const failed = responses.filter((r) => !r.ok);
+    if (failed.length > 0) {
+      appState.addToast(`Gagal memindahkan folder: ${failed.length}/${ids.length} video gagal (HTTP ${failed[0].status})`, 'error');
+      return;
+    }
     appState.videos = appState.videos.map((v) => (ids.includes(v.id) ? { ...v, folder_id: folderId } : v));
     appState.selectedIds = [];
     appState.isSelectMode = false;
-    appState.addToast(
-      folderId ? `${ids.length} video dipindahkan ke folder` : `${ids.length} video dikeluarkan dari folder`,
-      'success'
-    );
+    if (folderId) {
+      const folder = appState.folders.find((f) => f.id === folderId);
+      appState.addToast(`${ids.length} video dipindahkan ke "${folder ? folder.name : 'folder tujuan'}"`, 'success');
+    } else {
+      appState.addToast(`${ids.length} video dikeluarkan dari folder`, 'success');
+    }
   } catch (err) {
     appState.addToast(`Gagal memindahkan folder: ${err.message}`, 'error');
   }
