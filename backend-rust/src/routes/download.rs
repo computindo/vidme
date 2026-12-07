@@ -49,6 +49,8 @@ pub async fn download_single(
     let safe_title = video.title.replace(['"', '/', '\\'], "_");
     let content_disposition = format!("attachment; filename=\"{}.mp4\"", safe_title);
 
+    tracing::info!("Video downloaded: {} '{}' ({} bytes)", video.id, video.title, file_size);
+
     let stream = ReaderStream::new(file);
     let body = Body::from_stream(stream);
 
@@ -66,6 +68,7 @@ pub async fn bulk_download(
     Json(payload): Json<BulkDownloadPayload>,
 ) -> Result<Response, (StatusCode, String)> {
     let ids: Vec<String> = payload.ids.into_iter().take(50).collect();
+    let requested_count = ids.len();
     if ids.is_empty() {
         return Err((StatusCode::BAD_REQUEST, "No video IDs provided".to_string()));
     }
@@ -93,8 +96,11 @@ pub async fn bulk_download(
     }
 
     if files_to_zip.is_empty() {
+        tracing::warn!("Bulk download: no files found (requested={})", requested_count);
         return Err((StatusCode::NOT_FOUND, "No files found for download".to_string()));
     }
+
+    tracing::info!("Bulk download: requested={} files={}", requested_count, files_to_zip.len());
 
     let (writer, reader) = tokio::io::duplex(64 * 1024);
 

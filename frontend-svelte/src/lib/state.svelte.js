@@ -26,6 +26,42 @@ class GlobalState {
   toasts = $state([]);
   isLoading = $state(false);
 
+  // vidme-confirm-modal (07-12-26): request modal custom aktif + resolver.
+  // askConfirm(opts) -> Promise<boolean>; askInput(opts) -> Promise<string|null>.
+  // Batal (tombol/Esc/backdrop) selalu resolve false/null — pemanggil tidak
+  // pernah hang menunggu.
+  confirmRequest = $state(null);
+  _confirmResolve = null;
+  _confirmBusy = $state(false);
+
+  askConfirm({ title = "Konfirmasi", message = "", confirmLabel = "Hapus", cancelLabel = "Batal", danger = true } = {}) {
+    this._confirmBusy = false;
+    return new Promise((resolve) => {
+      this._confirmResolve = resolve;
+      this.confirmRequest = { mode: "confirm", title, message, confirmLabel, cancelLabel, danger };
+    });
+  }
+
+  askInput({ title = "Input", placeholder = "", submitLabel = "Simpan", cancelLabel = "Batal" } = {}) {
+    this._confirmBusy = false;
+    return new Promise((resolve) => {
+      this._confirmResolve = resolve;
+      this.confirmRequest = { mode: "input", title, placeholder, submitLabel, cancelLabel };
+    });
+  }
+
+  resolveConfirm(value) {
+    const resolve = this._confirmResolve;
+    this._confirmResolve = null;
+    this.confirmRequest = null;
+    this._confirmBusy = false;
+    if (resolve) resolve(value);
+  }
+
+  setConfirmBusy(busy) {
+    this._confirmBusy = busy;
+  }
+
   // Multi-select mode
   isSelectMode = $state(false);
   selectedIds = $state([]);

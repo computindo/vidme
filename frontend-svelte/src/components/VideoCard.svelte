@@ -18,6 +18,24 @@
     appState.navigate(`/tag/${slugify(tag)}`);
   }
 
+  // vidme-modal (07-12-26): modal custom untuk hapus video dari kartu.
+  async function handleDeleteVideo(e) {
+    e.stopPropagation();
+    const ok = await appState.askConfirm({
+      title: `Hapus video "${video.title}"?`,
+      message: "Video dan file turunannya akan dihapus permanen.",
+      confirmLabel: "Hapus video",
+    });
+    if (!ok) return;
+    appState.setConfirmBusy(true);
+    try {
+      await deleteVideo(video.id);
+    } finally {
+      appState.setConfirmBusy(false);
+      appState.resolveConfirm(false);
+    }
+  }
+
   let hoverTimer = null;
   let showVideoPreview = $state(false);
 
@@ -133,12 +151,7 @@
         </button>
 
         <button
-          onclick={(e) => {
-            e.stopPropagation();
-            if (confirm(`Hapus video "${video.title}"?`)) {
-              deleteVideo(video.id);
-            }
-          }}
+          onclick={handleDeleteVideo}
           class="flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-slate-300 backdrop-blur-md transition-all hover:bg-red-600 hover:text-white shadow-md opacity-0 group-hover:opacity-100"
           title="Hapus Video"
         >

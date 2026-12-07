@@ -84,11 +84,6 @@ pub async fn create_upload(
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
-    let chunk_path = format!("{}/{}", chunk_dir, upload_id);
-    let _ = File::create(&chunk_path)
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-
     let (filename, folder_id, title) = if let Some(meta_header) = headers.get("upload-metadata") {
         if let Ok(meta_str) = meta_header.to_str() {
             parse_tus_metadata(meta_str)
@@ -99,20 +94,47 @@ pub async fn create_upload(
         ("upload.mp4".into(), None, "untitled".into())
     };
 
-    // vidme-anti-duplicate: 1. Cek in-flight TUS upload yang sedang berlangsung
+    // vidme-tus-resume (05-12-26): POST idempotent. Upload dengan dup_key yang masih
+    // in-flight dilanjutkan: balas 201 + Location upload LAMA + Upload-Offset server
+    // (client langsung HEAD/PATCH dari offset itu). Dulu di sini 409 "currently
+    // uploading" mengunci retry file sama s.d. 3600s (jalur gagal client tak pernah
+    // DELETE) -> gejala "TUS nggak jalan sama sekali setelah gagal sekali".
+    // Pola store = otoritas state ala fileloft (handler/post.rs), versi minimal.
     let dup_key = format!("{}::{}", title, upload_length).to_lowercase();
     {
         let mut in_flight = state.in_flight_uploads.lock().await;
-        in_flight.retain(|_, time| time.elapsed() < std::time::Duration::from_secs(3600));
-        if in_flight.contains_key(&dup_key) {
-            tracing::warn!("TUS duplicate in-flight upload rejected: '{}'", title);
-            return Err((
-                StatusCode::CONFLICT,
-                "Conflict: Video currently uploading\n".to_string(),
-            ));
+        in_flight.retain(|_, (_, time)| time.elapsed() < std::time::Duration::from_secs(3600));
+        if let Some((existing_id, _)) = in_flight.get(&dup_key).cloned() {
+            let existing_path = format!("{}/{}", chunk_dir, existing_id);
+            if tokio::fs::try_exists(&existing_path).await.unwrap_or(false) {
+                let existing_offset = tokio::fs::metadata(&existing_path)
+                    .await
+                    .map(|m| m.len())
+                    .unwrap_or(0);
+                tracing::info!(
+                    "TUS create resumed (idempotent): '{}' -> {} @ offset {}",
+                    title,
+                    existing_id,
+                    existing_offset
+                );
+                return Ok(Response::builder()
+                    .status(StatusCode::CREATED)
+                    .header("Tus-Resumable", TUS_VERSION)
+                    .header(header::LOCATION, format!("/api/upload/tus/{}", existing_id))
+                    .header("Upload-Length", upload_length.to_string())
+                    .header("Upload-Offset", existing_offset.to_string())
+                    .header(
+                        header::ACCESS_CONTROL_EXPOSE_HEADERS,
+                        "Location, Tus-Resumable, Upload-Offset, Upload-Length",
+                    )
+                    .body(axum::body::Body::empty())
+                    .unwrap());
+            }
+            // Chunk lama hilang dari disk -> kunci basi, bersihkan lalu buat baru.
+            in_flight.remove(&dup_key);
         }
 
-        // vidme-anti-duplicate: 2. Cek DB jika video sudah selesai/sedang transcode (< 10 menit)
+        // vidme-anti-duplicate: cek DB jika video sudah selesai/sedang transcode (< 10 menit)
         if let Ok(Some(_)) = db::videos::find_recent_duplicate(&state.pool, &title).await {
             tracing::warn!("TUS duplicate recent upload rejected: '{}'", title);
             return Err((
@@ -121,10 +143,25 @@ pub async fn create_upload(
             ));
         }
 
-        in_flight.insert(dup_key.clone(), std::time::Instant::now());
+        in_flight.insert(
+            dup_key.clone(),
+            (upload_id.clone(), std::time::Instant::now()),
+        );
     }
 
+    let chunk_path = format!("{}/{}", chunk_dir, upload_id);
+    let _ = File::create(&chunk_path)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
     let video_id = Uuid::new_v4().to_string();
+
+    // vidme-audit-log (06-12-26): sesi baru tercipta (jalur resume sudah dilog di atas).
+    tracing::info!(
+        "TUS create: {} '{}' length={} folder={:?}",
+        upload_id, title, upload_length, folder_id
+    );
+
     let meta_obj = TusUploadMeta {
         upload_length,
         video_id,
@@ -208,6 +245,10 @@ pub async fn upload_chunk(
 
     let current_offset = current_meta.len();
     if client_offset != current_offset {
+        tracing::warn!(
+            "TUS chunk offset mismatch: {} client={} server={}",
+            id, client_offset, current_offset
+        );
         return Err((
             StatusCode::CONFLICT,
             format!(
@@ -232,6 +273,14 @@ pub async fn upload_chunk(
     drop(file);
 
     let new_offset = current_offset + body.len() as u64;
+
+    // vidme-audit-log (06-12-26): info! per chunk — alat debug TUS (masalah
+    // sejak v0.1.2 belum teratasi). WAJIB dihapus/diturunkan setelah TUS
+    // terbukti benar pasca-merge ke main (tracker: WIKI/left task.md §vidme).
+    tracing::info!(
+        "TUS chunk: {} offset {} -> {}",
+        id, current_offset, new_offset
+    );
 
     // Cek apakah upload sudah lengkap
     let meta_str = tokio::fs::read_to_string(&meta_path).await.unwrap_or_default();
@@ -344,14 +393,26 @@ pub async fn terminate_upload(
     let chunk_path = format!("{}/tus-chunks/{}", state.config.storage_path, id);
     let meta_path = format!("{}/tus-chunks/{}.meta", state.config.storage_path, id);
 
+    let mut term_title = String::new();
+    let mut term_offset: u64 = 0;
     if let Ok(meta_str) = tokio::fs::read_to_string(&meta_path).await {
         if let Ok(meta_info) = serde_json::from_str::<TusUploadMeta>(&meta_str) {
+            term_title = meta_info.title.clone();
             if let Some(ref dk) = meta_info.dup_key {
                 let mut in_flight = state.in_flight_uploads.lock().await;
                 in_flight.remove(dk);
             }
         }
     }
+    if let Ok(m) = tokio::fs::metadata(&chunk_path).await {
+        term_offset = m.len();
+    }
+
+    // vidme-audit-log (06-12-26): terminate tercatat.
+    tracing::info!(
+        "TUS terminate: {} '{}' last_offset={}",
+        id, term_title, term_offset
+    );
 
     let _ = tokio::fs::remove_file(&chunk_path).await;
     let _ = tokio::fs::remove_file(&meta_path).await;

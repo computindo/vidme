@@ -159,6 +159,28 @@ async fn process_inbox_file(
         .and_then(|s| s.to_str())
         .unwrap_or("untitled");
 
+    // vidme-webdav-dedup (05-12-26): buang file identik (title+size cocok dengan
+    // video yang sudah ada) SEBELUM rename/insert — ini titik yang dulu selalu
+    // meloloskan retry WebDAV sebagai baris kedua.
+    match db::videos::find_duplicate_by_title_size(pool, title, len1 as i64).await {
+        Ok(Some(existing)) => {
+            tracing::warn!(
+                "WebDAV duplicate skipped: '{}' ({} bytes) == video {}",
+                title,
+                len1,
+                existing.id
+            );
+            let _ = fs::remove_file(file_path).await;
+            let _ = fs::remove_file(format!("{}.folderid", file_str)).await;
+            return Ok(());
+        }
+        Ok(None) => {}
+        Err(e) => {
+            tracing::warn!("Dedup check failed for {}: {}", file_str, e);
+            return Ok(());
+        }
+    }
+
     let sidecar_path = format!("{}.folderid", file_str);
     let folder_id = if fs::try_exists(&sidecar_path).await.unwrap_or(false) {
         let content = fs::read_to_string(&sidecar_path).await.unwrap_or_default();

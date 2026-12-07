@@ -14,7 +14,7 @@ pub struct AppState {
     pub config: Arc<Config>,
     pub sse_tx: broadcast::Sender<String>,
     pub worker_tx: mpsc::Sender<ProcessJob>,
-    pub in_flight_uploads: Arc<Mutex<HashMap<String, Instant>>>,
+    pub in_flight_uploads: Arc<Mutex<HashMap<String, (String, Instant)>>> ,
     pub suggestions: Arc<SuggestionsManager>,
 }
 

@@ -1,6 +1,7 @@
 <script>
   import { appState } from "../lib/state.svelte.js";
   import { slugify } from "../lib/utils.js";
+  import { deleteFolder } from "../lib/api.js";
 
   function countVideosByFolder(folderId) {
     return appState.videos.filter((v) => v.folder_id === folderId).length;
@@ -27,6 +28,64 @@
   });
 
   let tagsOpen = $state(false);
+
+  // vidme-folder-hold-delete (07-12-26): hold 600ms pada row folder membuka
+  // modal hapus. Klik biasa tetap navigate; klik terpicu hold ditelan.
+  const HOLD_MS = 600;
+  let holdTimer = null;
+  let holdFolderId = null;
+  let suppressClickUntil = 0;
+
+  function countChildren(folderId) {
+    return (appState.folders || []).filter((f) => f.parent_id === folderId).length;
+  }
+
+  function startHold(folder, e) {
+    // Hanya pointer utama; mouse + sentuh sama-sama jalan lewat pointer events.
+    if (e && e.isPrimary === false) return;
+    cancelHold();
+    holdFolderId = folder.id;
+    holdTimer = setTimeout(async () => {
+      holdTimer = null;
+      suppressClickUntil = Date.now() + 800;
+      const videoCount = countVideosByFolder(folder.id);
+      const childCount = countChildren(folder.id);
+      const ok = await appState.askConfirm({
+        title: `Hapus folder "${folder.name}"?`,
+        message:
+          `Folder akan dihapus.\n` +
+          `• ${videoCount} video di dalamnya pindah ke Uncategorized (tidak ikut terhapus).\n` +
+          `• ${childCount} subfolder naik ke folder induknya.\n` +
+          `Tindakan ini tidak dapat dibatalkan.`,
+        confirmLabel: "Hapus folder",
+      });
+      if (!ok) return;
+      appState.setConfirmBusy(true);
+      try {
+        await deleteFolder(folder.id);
+      } finally {
+        appState.setConfirmBusy(false);
+        appState.resolveConfirm(false);
+      }
+    }, HOLD_MS);
+  }
+
+  function cancelHold() {
+    if (holdTimer) {
+      clearTimeout(holdTimer);
+      holdTimer = null;
+    }
+    holdFolderId = null;
+  }
+
+  function onFolderClick(folder, e) {
+    if (Date.now() < suppressClickUntil) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    appState.navigate(`/${slugify(folder.name)}`);
+  }
 </script>
 
 {#if appState.sidebarOpen}
@@ -116,8 +175,14 @@
       {#each appState.folders as folder (folder.id)}
         <div class="flex items-center rounded-lg hover:bg-slate-800">
           <button
-            onclick={() => appState.navigate(`/${slugify(folder.name)}`)}
-            class="flex flex-1 items-center gap-3 py-2 px-3 text-left text-sm font-medium transition-colors truncate {appState.activeFolderId === folder.id ? "text-indigo-300" : "text-slate-400"}"
+            onclick={(e) => onFolderClick(folder, e)}
+            onpointerdown={(e) => startHold(folder, e)}
+            onpointerup={cancelHold}
+            onpointerleave={cancelHold}
+            onpointercancel={cancelHold}
+            oncontextmenu={(e) => e.preventDefault()}
+            title="Klik untuk buka • tahan 600ms untuk hapus"
+            class="flex flex-1 items-center gap-3 py-2 px-3 text-left text-sm font-medium transition-colors truncate select-none touch-pan-y {appState.activeFolderId === folder.id ? "text-indigo-300" : "text-slate-400"}"
           >
             <span class="material-symbols text-xl text-slate-400">folder</span>
             <span class="truncate">{folder.name}</span>

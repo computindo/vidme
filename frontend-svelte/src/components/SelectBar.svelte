@@ -61,8 +61,12 @@
   }
 
   async function handleCreateAlbum() {
-    const name = prompt("Nama album baru:");
-    if (!name || !name.trim()) return;
+    const name = await appState.askInput({
+      title: "Buat album baru",
+      placeholder: "Nama album",
+      submitLabel: "Buat",
+    });
+    if (!name) return;
     try {
       const res = await fetch("/api/albums", {
         method: "POST",
@@ -107,8 +111,26 @@
 
   async function handleDelete() {
     if (selectedCount === 0) return;
-    if (confirm(`Hapus ${selectedCount} video terpilih? Tindakan ini tidak dapat dibatalkan.`)) {
-      await bulkDeleteVideos(appState.selectedIds);
+    const ok = await appState.askConfirm({
+      title: "Hapus video terpilih",
+      message: `Hapus ${selectedCount} video terpilih? Tindakan ini tidak dapat dibatalkan.`,
+      confirmLabel: "Hapus",
+    });
+    if (!ok) return;
+    closePanel();
+    appState.setConfirmBusy(true);
+    try {
+      const result = await bulkDeleteVideos(appState.selectedIds);
+      if (result && result.failed > 0) {
+        appState.addToast(
+          `${result.ok} terhapus, ${result.failed} gagal`,
+          "error",
+          5000
+        );
+      }
+    } finally {
+      appState.setConfirmBusy(false);
+      appState.resolveConfirm(false);
     }
   }
 </script>

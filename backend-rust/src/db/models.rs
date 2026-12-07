@@ -1,4 +1,42 @@
-use serde::{Deserialize, Serialize};
+use serde::de::Visitor;
+use serde::{Deserialize, Deserializer, Serialize};
+use std::fmt;
+
+// Bedakan field absen vs null eksplisit (patch field semantics):
+// tanpa ini, JSON null pada Option<Option<T>> ter-deserialize jadi None
+// (outer) — sama dengan field absen — sehingga "set ke NULL" tidak pernah jalan.
+fn deserialize_double_option<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    struct DoubleOptionVisitor<T>(std::marker::PhantomData<T>);
+
+    impl<'de, T: Deserialize<'de>> Visitor<'de> for DoubleOptionVisitor<T> {
+        type Value = Option<Option<T>>;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+            formatter.write_str("option")
+        }
+
+        fn visit_none<E>(self) -> Result<Self::Value, E> {
+            Ok(Some(None))
+        }
+
+        fn visit_unit<E>(self) -> Result<Self::Value, E> {
+            Ok(Some(None))
+        }
+
+        fn visit_some<D2>(self, deserializer: D2) -> Result<Self::Value, D2::Error>
+        where
+            D2: Deserializer<'de>,
+        {
+            T::deserialize(deserializer).map(Some).map(Some)
+        }
+    }
+
+    deserializer.deserialize_option(DoubleOptionVisitor(std::marker::PhantomData))
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct Video {
@@ -43,6 +81,7 @@ pub struct FolderTree {
 #[derive(Debug, Clone, Deserialize)]
 pub struct UpdateVideoPayload {
     pub title: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub folder_id: Option<Option<String>>,
     pub tags: Option<String>,
 }
@@ -61,6 +100,7 @@ pub struct CreateFolderPayload {
 #[derive(Debug, Clone, Deserialize)]
 pub struct UpdateFolderPayload {
     pub name: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub parent_id: Option<Option<String>>,
 }
 

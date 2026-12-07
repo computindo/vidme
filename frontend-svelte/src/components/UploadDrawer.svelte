@@ -32,6 +32,7 @@
         speed: 0,
         eta: 0,
         chunkSize: 0,
+        chunkTarget: 0,
         chunkIndex: 0,
         displayEta: 0,
         anchorSent: 0,
@@ -79,7 +80,14 @@
       }
       if (active.speed > 0 && active.bytesTotal > 0) {
         const dt = (Date.now() - active.anchorAt) / 1000;
-        const interpolated = Math.min(active.bytesTotal, active.anchorSent + active.speed * dt);
+        // vidme-tus-display (07-12-26): clamp ke jendela chunk yang sedang
+        // terbang (chunkTarget dari onChunkStart). Tanpa ini GUI melampaui
+        // chunk terkonfirmasi server (mis. tampil 7.4MB padahal chunk-2 belum
+        // landed; yang benar setelah landed = 12MiB kumulatif).
+        const ceiling = active.chunkTarget > active.anchorSent
+          ? Math.min(active.chunkTarget, active.bytesTotal)
+          : active.bytesTotal;
+        const interpolated = Math.min(ceiling, active.anchorSent + active.speed * dt);
         active.displaySent = interpolated;
         active.displayProgress = Math.round((interpolated / active.bytesTotal) * 100);
         active.displayEta = Math.max(0, Math.round((active.bytesTotal - interpolated) / active.speed));
@@ -148,9 +156,15 @@
           }
         },
         nextItem.controller.signal,
-        nextItem.title
+        nextItem.title,
+        // vidme-tus-display (07-12-26): catat jendela chunk in-flight untuk clamp GUI.
+        (info) => {
+          nextItem.chunkSize = info.chunkSize;
+          nextItem.chunkTarget = info.chunkEnd;
+        }
       );
       nextItem.status = 'done';
+      nextItem.displaySent = nextItem.bytesTotal;
       nextItem.displayProgress = 100;
       appState.addToast(`Upload selesai: ${nextItem.title || nextItem.name}`, 'success');
       fetchVideos();
@@ -278,7 +292,7 @@
                     {formatBytes(item.displaySent || item.bytesSent || 0)} / {formatBytes(item.size)} &bull; {item.displayProgress || item.progress}%
                   </span>
                   <span class="text-xs text-theme-muted">
-                    {#if item.chunkSize}Chunk {(item.chunkSize / 1048576).toFixed(0)} MB &bull; {/if}{formatBytes(item.speed || 0)}/s &bull; ETA: {fmtEta(item.displayEta || item.eta)}
+                    {formatBytes(item.speed || 0)}/s &bull; ETA: {fmtEta(item.displayEta || item.eta)}
                   </span>
                 </div>
               {:else if item.status === 'staged'}

@@ -50,8 +50,12 @@ pub async fn create_album(
     let album_id = Uuid::new_v4().to_string();
     let album = albums::create_album(&state.pool, &album_id, &payload)
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        .map_err(|e| {
+            tracing::error!("Album create failed: {} ({})", payload.name, e);
+            (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+        })?;
 
+    tracing::info!("Album created: {} '{}'", album.id, album.name);
     Ok((StatusCode::CREATED, Json(album)))
 }
 
@@ -74,13 +78,39 @@ pub async fn update_album(
     Path(id): Path<String>,
     Json(payload): Json<UpdateAlbumPayload>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
+    // vidme-audit-log (06-12-26): nilai lama untuk log transisi.
+    let before = albums::get_album(&state.pool, &id).await.ok().flatten();
+
     let updated = albums::update_album(&state.pool, &id, &payload)
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        .map_err(|e| {
+            tracing::error!("Album update failed: {} ({})", id, e);
+            (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+        })?;
 
     match updated {
-        Some(a) => Ok(Json(a)),
-        None => Err((StatusCode::NOT_FOUND, "Album not found".to_string())),
+        Some(a) => {
+            match &before {
+                Some(b) if b.name != a.name => {
+                    tracing::info!("Album updated: {} name '{}' -> '{}'", a.id, b.name, a.name)
+                }
+                Some(b) if b.description != a.description => {
+                    tracing::info!("Album updated: {} description changed", a.id)
+                }
+                Some(b) if b.cover_video_id != a.cover_video_id => {
+                    tracing::info!(
+                        "Album updated: {} cover_video {:?} -> {:?}",
+                        a.id, b.cover_video_id, a.cover_video_id
+                    )
+                }
+                _ => tracing::info!("Album updated: {} '{}' (no effective change)", a.id, a.name),
+            }
+            Ok(Json(a))
+        }
+        None => {
+            tracing::warn!("Album update: not found ({})", id);
+            Err((StatusCode::NOT_FOUND, "Album not found".to_string()))
+        }
     }
 }
 
@@ -88,13 +118,25 @@ pub async fn delete_album(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<StatusCode, (StatusCode, String)> {
+    // vidme-audit-log (06-12-26): nama sebelum terhapus untuk log.
+    let before = albums::get_album(&state.pool, &id).await.ok().flatten();
+
     let deleted = albums::delete_album(&state.pool, &id)
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        .map_err(|e| {
+            tracing::error!("Album delete failed: {} ({})", id, e);
+            (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+        })?;
 
     if !deleted {
+        tracing::warn!("Album delete: not found ({})", id);
         return Err((StatusCode::NOT_FOUND, "Album not found".to_string()));
     }
+    tracing::info!(
+        "Album deleted: {} '{}' (videos untouched)",
+        id,
+        before.as_ref().map(|b| b.name.as_str()).unwrap_or("?")
+    );
 
     // Album is gone; clean up its own cover files (videos are never touched)
     for ext in COVER_EXTENSIONS {
@@ -112,14 +154,22 @@ pub async fn add_videos_to_album(
     let existing = albums::get_album(&state.pool, &id)
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    if existing.is_none() {
+    let Some(album) = existing else {
+        tracing::warn!("Album add members: not found ({})", id);
         return Err((StatusCode::NOT_FOUND, "Album not found".to_string()));
-    }
+    };
 
     let added = albums::add_videos_to_album(&state.pool, &id, &payload.video_ids)
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        .map_err(|e| {
+            tracing::error!("Album add members failed: {} ({})", id, e);
+            (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+        })?;
 
+    tracing::info!(
+        "Album members added: {} '{}' requested={} added={}",
+        id, album.name, payload.video_ids.len(), added
+    );
     Ok(Json(serde_json::json!({ "success": true, "added": added })))
 }
 
@@ -131,14 +181,22 @@ pub async fn remove_videos_from_album(
     let existing = albums::get_album(&state.pool, &id)
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    if existing.is_none() {
+    let Some(album) = existing else {
+        tracing::warn!("Album remove members: not found ({})", id);
         return Err((StatusCode::NOT_FOUND, "Album not found".to_string()));
-    }
+    };
 
     let removed = albums::remove_videos_from_album(&state.pool, &id, &payload.video_ids)
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        .map_err(|e| {
+            tracing::error!("Album remove members failed: {} ({})", id, e);
+            (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+        })?;
 
+    tracing::info!(
+        "Album members removed: {} '{}' requested={} removed={}",
+        id, album.name, payload.video_ids.len(), removed
+    );
     Ok(Json(serde_json::json!({ "success": true, "removed": removed })))
 }
 
@@ -225,7 +283,12 @@ pub async fn set_album_cover(
 
         albums::set_cover_image(&state.pool, &id, Some(cover.as_str()))
             .await
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            .map_err(|e| {
+                tracing::error!("Album cover set failed: {} ({})", id, e);
+                (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+            })?;
+
+        tracing::info!("Album cover set: {} ext={} bytes={}", id, ext, data.len());
 
         let album = albums::get_album(&state.pool, &id)
             .await
