@@ -182,7 +182,7 @@
             onpointercancel={cancelHold}
             oncontextmenu={(e) => e.preventDefault()}
             title="Klik untuk buka • tahan 600ms untuk hapus"
-            class="flex flex-1 items-center gap-3 py-2 px-3 text-left text-sm font-medium transition-colors truncate select-none touch-none {appState.activeFolderId === folder.id ? "text-indigo-300" : "text-slate-400"}"
+            class="flex flex-1 items-center gap-3 py-2 px-3 text-left text-sm font-medium transition-colors truncate select-none touch-pan-y {appState.activeFolderId === folder.id ? "text-indigo-300" : "text-slate-400"}"
           >
             <span class="material-symbols text-xl text-slate-400">folder</span>
             <span class="truncate">{folder.name}</span>
