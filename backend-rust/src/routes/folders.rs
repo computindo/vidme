@@ -40,6 +40,15 @@ pub async fn create_folder(
     })?;
 
     tracing::info!("Folder created: {} '{}' parent={:?}", folder.id, folder.name, folder.parent_id);
+    // vidme-folder-sse (07-12-26): beritahu semua tab ada folder baru.
+    // Payload cukup id — frontend refetch daftar folder.
+    let _ = state.sse_tx.send(
+        serde_json::json!({
+            "type": "folder:created",
+            "id": folder.id
+        })
+        .to_string(),
+    );
     Ok((StatusCode::CREATED, Json(folder)))
 }
 
@@ -78,6 +87,14 @@ pub async fn update_folder(
                 }
                 _ => tracing::info!("Folder updated: {} '{}' (no effective change)", f.id, f.name),
             }
+            // vidme-folder-sse (07-12-26): rename / pindah parent langsung terlihat.
+            let _ = state.sse_tx.send(
+                serde_json::json!({
+                    "type": "folder:updated",
+                    "id": f.id
+                })
+                .to_string(),
+            );
             Ok(Json(f))
         }
         None => {
@@ -107,6 +124,15 @@ pub async fn delete_folder(
             id,
             before.as_ref().map(|b| b.name.as_str()).unwrap_or("?"),
             before.as_ref().and_then(|b| b.parent_id.as_deref())
+        );
+        // vidme-folder-sse (07-12-26): semua tab menghapus row ini (dulu stale
+        // sampai reload — akar keluhan "folder terhapus masih ada di GUI").
+        let _ = state.sse_tx.send(
+            serde_json::json!({
+                "type": "folder:deleted",
+                "id": id
+            })
+            .to_string(),
         );
         Ok(Json(serde_json::json!({ "success": true })))
     } else {

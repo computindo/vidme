@@ -12,6 +12,7 @@
   import AlbumPage from './components/AlbumPage.svelte';
   import TagPage from './components/TagPage.svelte';
   import UploadDrawer from './components/UploadDrawer.svelte';
+  import ConfirmDialog from './components/ConfirmDialog.svelte';
   import Toast from './components/Toast.svelte';
 
   let sseSource = null;
@@ -23,6 +24,8 @@
   function handleVisibilityChange() {
     if (typeof document !== 'undefined' && !document.hidden) {
       fetchVideos();
+      // vidme-folder-sse (07-12-26): samakan daftar folder juga saat tab kembali fokus.
+      fetchFolders();
     }
   }
 
@@ -79,5 +82,6 @@
   <BottomNav />
   <SelectBar />
   <UploadDrawer />
+  <ConfirmDialog />
   <Toast />
 </div>

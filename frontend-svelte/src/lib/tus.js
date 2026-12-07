@@ -102,7 +102,7 @@ export async function abortTusUpload(location) {
 // Riwayat: versi lama memakai EMA 0.7/0.3 sebagai dasar keputusan -> chunk-1 selalu 4MB
 // lalu langsung sticky 8MB (gejala "aturan 4MB cuma jalan di awal"). Sekarang keputusan
 // memakai kecepatan potongan TERAKHIR; EMA tetap dihitung hanya untuk display speed/ETA.
-export async function uploadTusFile(file, folderId, onProgress, signal, customTitle = null) {
+export async function uploadTusFile(file, folderId, onProgress, signal, customTitle = null, onChunkStart = null) {
   let chunkSize = TUS_CHUNK_SIZE_SMALL;
   const _gate = await detectVideoCodec(file);
   if (!_gate.ok) {
@@ -176,6 +176,9 @@ export async function uploadTusFile(file, folderId, onProgress, signal, customTi
       // potongan dihitung FRESH dari offset terkini setiap percobaan
       const chunkEnd = Math.min(offset + chunkSize, file.size);
       const chunkBlob = file.slice(offset, chunkEnd);
+      // vidme-tus-display (07-12-26): beritahu drawer jendela chunk yang sedang
+      // terbang supaya interpolasi GUI tidak pernah melewati chunkEnd ini.
+      onChunkStart?.({ chunkSize, offset, chunkEnd });
       const chunkStart = Date.now();
 
       // watchdog per chunk: PATCH yang nyangkut di-abort tanpa menyentuh signal user

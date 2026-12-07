@@ -61,9 +61,21 @@
 
   async function handleDelete() {
     if (!album) return;
-    if (confirm(`Hapus album "${album.name}"? Video di dalamnya TIDAK akan terhapus.`)) {
-      const ok = await deleteAlbum(album.id);
-      if (ok) appState.navigate("/");
+    // vidme-modal (07-12-26): modal custom, bukan confirm() native.
+    const current = album;
+    const ok = await appState.askConfirm({
+      title: `Hapus album "${current.name}"?`,
+      message: "Album akan dihapus. Video di dalamnya TIDAK akan terhapus.",
+      confirmLabel: "Hapus album",
+    });
+    if (!ok) return;
+    appState.setConfirmBusy(true);
+    try {
+      const deleted = await deleteAlbum(current.id);
+      if (deleted) appState.navigate("/");
+    } finally {
+      appState.setConfirmBusy(false);
+      appState.resolveConfirm(false);
     }
   }
 </script>

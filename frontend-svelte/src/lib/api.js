@@ -86,6 +86,25 @@ export function updateVideoInState(video) {
   }
 }
 
+export async function deleteFolder(id) {
+  try {
+    const res = await fetch(`/api/folders/${id}`, { method: 'DELETE' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    // vidme-folder-delete (07-12-26): samakan state dari server supaya efek
+    // backend (video folder_id=NULL, subfolder naik ke parent) ikut terlihat.
+    await fetchFolders();
+    await fetchVideos();
+    if (appState.activeFolderId === id) {
+      appState.navigate('/');
+    }
+    appState.addToast('Folder dihapus', 'success');
+    return true;
+  } catch (err) {
+    appState.addToast(`Gagal menghapus folder: ${err.message}`, 'error');
+    return false;
+  }
+}
+
 export function initSSE() {
   const es = new EventSource('/api/events');
 
@@ -96,6 +115,22 @@ export function initSSE() {
         updateVideoInState(data.video);
       } else if (data.type === 'video:deleted' && data.id) {
         appState.videos = appState.videos.filter((v) => v.id !== data.id);
+      } else if (
+        (data.type === 'folder:created' || data.type === 'folder:updated' || data.type === 'folder:deleted') &&
+        data.id
+      ) {
+        // vidme-folder-sse (07-12-26): folder berubah di tab lain / WebDAV.
+        // Refetch daftar folder (tree + video_count) — murah dan selalu benar.
+        const wasActive = appState.activeFolderId === data.id;
+        fetchFolders().then(() => {
+          if (data.type === 'folder:deleted' && wasActive) {
+            appState.navigate('/');
+          }
+        });
+        if (data.type === 'folder:deleted') {
+          // Video di folder terhapus jadi folder_id=NULL di backend.
+          fetchVideos();
+        }
       }
     } catch (err) {
       console.error('SSE message parse error:', err);
@@ -121,16 +156,36 @@ export async function fetchSuggestions() {
 }
 
 export async function bulkDeleteVideos(ids) {
-  if (!ids || ids.length === 0) return;
-  try {
-    await Promise.all(ids.map((id) => fetch(`/api/videos/${id}`, { method: 'DELETE' })));
-    appState.videos = appState.videos.filter((v) => !ids.includes(v.id));
-    appState.selectedIds = [];
-    appState.isSelectMode = false;
-    appState.addToast(`${ids.length} video berhasil dihapus`, 'success');
-  } catch (err) {
-    appState.addToast(`Gagal menghapus video: ${err.message}`, 'error');
+  if (!ids || ids.length === 0) return { ok: 0, failed: 0 };
+  // vidme-bulk-delete-jujur (07-12-26): cek res.ok per video. Yang gagal tetap
+  // tampil + tetap terpilih; toast di SelectBar menghitung sukses/gagal.
+  const results = await Promise.allSettled(
+    ids.map(async (id) => {
+      const res = await fetch(`/api/videos/${id}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return id;
+    })
+  );
+  const deletedIds = new Set();
+  let failed = 0;
+  results.forEach((r) => {
+    if (r.status === 'fulfilled') deletedIds.add(r.value);
+    else failed += 1;
+  });
+  const ok = deletedIds.size;
+  if (ok > 0) {
+    appState.videos = appState.videos.filter((v) => !deletedIds.has(v.id));
   }
+  appState.selectedIds = appState.selectedIds.filter((id) => !deletedIds.has(id));
+  if (failed === 0) {
+    appState.isSelectMode = false;
+    appState.addToast(`${ok} video berhasil dihapus`, 'success');
+  } else if (ok === 0) {
+    appState.addToast(`Semua ${ids.length} video gagal dihapus`, 'error', 5000);
+  }
+  // Partial (0 < ok < total): toast jujur dibuat pemanggil (SelectBar) —
+  // `N terhapus, M gagal`. Di sini sengaja tidak toast sukses penuh.
+  return { ok, failed };
 }
 
 export async function bulkPinVideos(ids, isPinned) {
