@@ -64,9 +64,9 @@
     // vidme-modal (07-12-26): modal custom, bukan confirm() native.
     const current = album;
     const ok = await appState.askConfirm({
-      title: `Hapus album "${current.name}"?`,
-      message: "Album akan dihapus. Video di dalamnya TIDAK akan terhapus.",
-      confirmLabel: "Hapus album",
+      title: `Hapus series "${current.name}"?`,
+      message: "Series akan dihapus. Video di dalamnya TIDAK akan terhapus.",
+      confirmLabel: "Hapus series",
     });
     if (!ok) return;
     appState.setConfirmBusy(true);
@@ -119,7 +119,7 @@
             type="button"
             onclick={() => (isEditingName = true)}
             class="text-left text-2xl font-bold tracking-tight text-white md:text-3xl cursor-pointer hover:text-indigo-300 transition-colors"
-            title="Klik untuk ubah nama album"
+            title="Klik untuk ubah nama series"
           >
             {album.name}
           </button>
@@ -127,7 +127,7 @@
             type="button"
             onclick={() => (isEditingName = true)}
             class="rounded p-1 text-slate-500 opacity-0 transition-opacity hover:text-indigo-300 group-hover/name:opacity-100 cursor-pointer"
-            title="Ubah nama album"
+            title="Ubah nama series"
           >
             <span class="material-symbols text-lg">edit</span>
           </button>
@@ -139,7 +139,7 @@
           <input
             type="text"
             bind:value={editedDesc}
-            placeholder="Deskripsi album"
+            placeholder="Deskripsi series"
             onkeydown={(e) => {
               if (e.key === "Enter") saveDesc();
               if (e.key === "Escape") (isEditingDesc = false), (editedDesc = album.description || "");
@@ -218,14 +218,14 @@
         class="ml-auto flex items-center gap-1.5 rounded-lg bg-red-600/10 px-3 py-1.5 text-xs font-medium text-red-400 transition-colors hover:bg-red-600 hover:text-white border border-red-500/30"
       >
         <span class="material-symbols text-base">delete</span>
-        <span>Hapus Album</span>
+        <span>Hapus Series</span>
       </button>
     </div>
 
     {#if memberVideos.length === 0}
       <div class="flex flex-col items-center justify-center py-24 text-center">
         <span class="material-symbols text-6xl text-slate-600">photo_library</span>
-        <p class="mt-4 text-lg font-medium text-slate-300">Album masih kosong</p>
+        <p class="mt-4 text-lg font-medium text-slate-300">Series masih kosong</p>
         <p class="mt-1 text-sm text-slate-500">Tambahkan video lewat tombol "Tambah Video"</p>
       </div>
     {:else}
@@ -248,7 +248,7 @@
           </div>
           <div class="overflow-y-auto p-2">
             {#if nonMemberVideos.length === 0}
-              <p class="p-6 text-center text-sm text-slate-500">Semua video sudah ada di album ini</p>
+              <p class="p-6 text-center text-sm text-slate-500">Semua video sudah ada di series ini</p>
             {:else}
               {#each nonMemberVideos as video (video.id)}
                 <button
@@ -279,7 +279,7 @@
           </div>
           <div class="overflow-y-auto p-2">
             {#if memberVideos.length === 0}
-              <p class="p-6 text-center text-sm text-slate-500">Album masih kosong</p>
+              <p class="p-6 text-center text-sm text-slate-500">Series masih kosong</p>
             {:else}
               {#each memberVideos as video (video.id)}
                 <button
@@ -306,6 +306,6 @@
 {:else}
   <div class="flex h-[calc(100vh-4rem)] flex-col items-center justify-center">
     <span class="material-symbols text-6xl text-slate-600">photo_album</span>
-    <p class="mt-4 text-lg font-medium text-slate-300">Album tidak ditemukan</p>
+    <p class="mt-4 text-lg font-medium text-slate-300">Series tidak ditemukan</p>
   </div>
 {/if}

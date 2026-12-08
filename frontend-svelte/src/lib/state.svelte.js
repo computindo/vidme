@@ -262,6 +262,20 @@ class GlobalState {
       }
     }
 
+    // vidme-series-index (08-12-26): route eksplisit /series dan /tags.
+    if (path === "/series") {
+      this.currentRoute = "seriesIndex";
+      this.virtualView = null;
+      this.activeFolderId = null;
+      return;
+    }
+    if (path === "/tags") {
+      this.currentRoute = "tagIndex";
+      this.virtualView = null;
+      this.activeFolderId = null;
+      return;
+    }
+
     // Check album URL: /album/:slug
     const albumMatch = path.match(/^\/album\/([\w-]+)/);
     if (albumMatch) {

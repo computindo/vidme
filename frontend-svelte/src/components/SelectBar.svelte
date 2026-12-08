@@ -62,8 +62,8 @@
 
   async function handleCreateAlbum() {
     const name = await appState.askInput({
-      title: "Buat album baru",
-      placeholder: "Nama album",
+      title: "Buat series baru",
+      placeholder: "Nama series",
       submitLabel: "Buat",
     });
     if (!name) return;
@@ -79,7 +79,7 @@
       closePanel();
       await bulkAddToAlbum(appState.selectedIds, album.id);
     } catch (err) {
-      appState.addToast(`Gagal membuat album: ${err.message}`, "error");
+      appState.addToast(`Gagal membuat series: ${err.message}`, "error");
     }
   }
 
@@ -195,7 +195,7 @@
             <span>Set Tag</span>
           </button>
 
-          <div class="px-3 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Masukkan Album</div>
+          <div class="px-3 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Masukkan Series</div>
           <div class="max-h-32 overflow-y-auto">
             {#each appState.albums as album (album.id)}
               <button onclick={() => handleAddToAlbum(album.id)} class="menu-item">
@@ -206,7 +206,7 @@
           </div>
           <button onclick={handleCreateAlbum} class="menu-item menu-accent">
             <span class="material-symbols text-base">add</span>
-            <span>Buat album baru</span>
+            <span>Buat series baru</span>
           </button>
 
           <div class="mt-1 border-t border-slate-700/60 px-3 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Pindah Folder</div>
