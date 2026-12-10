@@ -121,9 +121,12 @@ pub async fn get_storyboard(
         serve_static_file(&path, "image/jpeg").await
     } else {
         // Fallback 302 ke thumbnail biasa
+        // vidme-cache-headers (10-12-26): redirect tidak boleh disimpan browser —
+        // respons "storyboard belum ada" tidak boleh nempel setelah file dibuat.
         Ok(Response::builder()
             .status(StatusCode::FOUND)
             .header(header::LOCATION, format!("/thumb/{}", id))
+            .header(header::CACHE_CONTROL, "no-store")
             .body(Body::empty())
             .unwrap())
     }
@@ -159,6 +162,10 @@ pub(crate) async fn serve_static_file(path: &StdPath, content_type: &str) -> Res
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, content_type)
+        // vidme-cache-headers (10-12-26): thumb/storyboard/clip/cover bisa berubah
+        // di URL yang sama selama masa proses (storyboard terbit setelah thumb
+        // ter-serve via redirect) — paksa revalidasi, jangan asal cache.
+        .header(header::CACHE_CONTROL, "no-cache")
         .body(body)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
