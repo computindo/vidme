@@ -11,6 +11,8 @@
   import Player from './components/Player.svelte';
   import AlbumPage from './components/AlbumPage.svelte';
   import TagPage from './components/TagPage.svelte';
+  import SeriesIndex from './components/SeriesIndex.svelte';
+  import TagIndex from './components/TagIndex.svelte';
   import UploadDrawer from './components/UploadDrawer.svelte';
   import ConfirmDialog from './components/ConfirmDialog.svelte';
   import Toast from './components/Toast.svelte';
@@ -73,6 +75,10 @@
         <AlbumPage />
       {:else if appState.currentRoute === 'tag'}
         <TagPage />
+      {:else if appState.currentRoute === 'seriesIndex'}
+        <SeriesIndex />
+      {:else if appState.currentRoute === 'tagIndex'}
+        <TagIndex />
       {:else}
         <VideoGrid />
       {/if}

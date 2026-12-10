@@ -27,7 +27,6 @@
         progress: 0,
         bytesSent: 0,
         bytesTotal: f.size,
-        displaySent: 0,
         displayProgress: 0,
         speed: 0,
         eta: 0,
@@ -88,7 +87,8 @@
           ? Math.min(active.chunkTarget, active.bytesTotal)
           : active.bytesTotal;
         const interpolated = Math.min(ceiling, active.anchorSent + active.speed * dt);
-        active.displaySent = interpolated;
+        // vidme-tus-display v2 (08-12-26): interpolasi HANYA utk bar halus + ETA.
+        // Angka MB utama = offset server keras (bytesSent), snap tiap chunk landing.
         active.displayProgress = Math.round((interpolated / active.bytesTotal) * 100);
         active.displayEta = Math.max(0, Math.round((active.bytesTotal - interpolated) / active.speed));
       }
@@ -134,7 +134,6 @@
           nextItem.chunkIndex = prog.chunkIndex;
           nextItem.anchorSent = prog.offset;
           nextItem.anchorAt = Date.now();
-          nextItem.displaySent = prog.offset;
           nextItem.displayProgress = prog.progress;
           nextItem.displayEta = prog.eta;
 
@@ -164,7 +163,6 @@
         }
       );
       nextItem.status = 'done';
-      nextItem.displaySent = nextItem.bytesTotal;
       nextItem.displayProgress = 100;
       appState.addToast(`Upload selesai: ${nextItem.title || nextItem.name}`, 'success');
       fetchVideos();
@@ -289,12 +287,17 @@
                 </div>
                 <div class="mt-1.5 flex items-center justify-between text-xs text-slate-300">
                   <span class="font-medium text-slate-200">
-                    {formatBytes(item.displaySent || item.bytesSent || 0)} / {formatBytes(item.size)} &bull; {item.displayProgress || item.progress}%
+                    {formatBytes(item.bytesSent || 0)} / {formatBytes(item.size)} &bull; {item.progress}%
                   </span>
                   <span class="text-xs text-theme-muted">
                     {formatBytes(item.speed || 0)}/s &bull; ETA: {fmtEta(item.displayEta || item.eta)}
                   </span>
                 </div>
+                {#if item.speed > 0 && item.chunkSize > 0}
+                  <div class="mt-1 text-[10px] text-theme-muted">
+                    chunk #{item.chunkIndex + 1} sedang terbang &bull; {formatBytes(item.chunkSize)}
+                  </div>
+                {/if}
               {:else if item.status === 'staged'}
                 <div class="mt-1 flex items-center justify-between text-[11px] text-amber-400">
                   <span class="flex items-center gap-1">

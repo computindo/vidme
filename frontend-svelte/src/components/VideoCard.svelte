@@ -105,8 +105,10 @@
         class="h-full w-full object-contain"
       ></video>
     {:else}
+      <!-- vidme-storyboard-bust (10-12-26): URL berubah saat has_storyboard flip via SSE,
+           supaya browser re-request storyboard asli alih-alih macet di thumb hasil 302. -->
       <img
-        src={`/storyboard/${video.id}`}
+        src={`/storyboard/${video.id}?v=${video.has_storyboard ? 1 : 0}`}
         alt={video.title}
         class="h-full w-full object-contain transition-transform duration-300 group-hover:scale-105"
         onerror={(e) => (e.target.src = `/thumb/${video.id}`)}
