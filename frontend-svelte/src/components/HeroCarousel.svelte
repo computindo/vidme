@@ -29,7 +29,7 @@
   function handleMouseEnter() {
     clearTimeout(hoverTimeout);
     hoverTimeout = setTimeout(() => {
-      if (slides[currentIndex]) {
+      if (slides[currentIndex]?.has_microclip === 1) {
         previewVideoId = slides[currentIndex].id;
       }
     }, 100);
@@ -41,7 +41,7 @@
     if (previewVideoId === slides[currentIndex]?.id) return;
     clearTimeout(hoverTimeout);
     hoverTimeout = setTimeout(() => {
-      if (slides[currentIndex]) {
+      if (slides[currentIndex]?.has_microclip === 1) {
         previewVideoId = slides[currentIndex].id;
       }
     }, 100);
@@ -55,7 +55,7 @@
   function handleSlideClick(slide) {
     const isTouch = typeof window !== "undefined" && (window.matchMedia("(hover: none)").matches || window.innerWidth < 1024);
     if (isTouch) {
-      if (previewVideoId !== slide.id) {
+      if (previewVideoId !== slide.id && slide.has_microclip === 1) {
         previewVideoId = slide.id;
         return;
       }
@@ -117,8 +117,10 @@
                 class="absolute inset-0 h-full w-full object-cover bg-black z-0"
               ></video>
             {:else}
+              <!-- vidme-storyboard-bust (10-12-26): URL berubah saat has_storyboard flip via SSE,
+                   supaya browser re-request storyboard asli alih-alih macet di thumb hasil 302. -->
               <img
-                src={`/storyboard/${slide.id}`}
+                src={`/storyboard/${slide.id}?v=${slide.has_storyboard ? 1 : 0}`}
                 alt={slide.title}
                 class="h-full w-full object-cover"
                 onerror={(e) => (e.target.src = `/thumb/${slide.id}`)}
