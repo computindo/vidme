@@ -1,8 +1,11 @@
 <script>
   import { appState } from "../lib/state.svelte.js";
+  import { tick } from "svelte";
 
   let localSearch = $state(appState.searchQuery);
   let debounceTimer = null;
+  let desktopSearchInput = $state(null);
+  let mobileSearchInput = $state(null);
 
   function handleSearchInput(e) {
     localSearch = e.target.value;
@@ -12,10 +15,25 @@
     }, 200);
   }
 
+  function refocusSearchInput() {
+    const el = appState.mobileSearchOpen ? mobileSearchInput : desktopSearchInput;
+    if (el) el.focus({ preventScroll: true });
+  }
+
   function clearSearch() {
     localSearch = "";
     appState.searchQuery = "";
+    refocusSearchInput();
   }
+
+  // vidme-search-keyboard (14-12-26): buka search mobile -> input langsung fokus.
+  $effect(() => {
+    if (appState.mobileSearchOpen) {
+      tick().then(() => {
+        if (mobileSearchInput) mobileSearchInput.focus({ preventScroll: true });
+      });
+    }
+  });
 </script>
 
 <header class="sticky top-0 z-30 flex h-16 w-full items-center justify-between border-b border-theme-border bg-theme-surface/90 px-4 backdrop-blur-md">
@@ -56,10 +74,12 @@
         placeholder="Cari video..."
         value={localSearch}
         oninput={handleSearchInput}
+        bind:this={desktopSearchInput}
         class="w-full rounded-full border border-theme-border bg-theme-bg py-2 pl-10 pr-10 text-sm text-slate-100 placeholder-theme-muted focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
       />
       {#if localSearch}
         <button
+          onpointerdown={(e) => e.preventDefault()}
           onclick={clearSearch}
           class="absolute right-3 flex h-5 w-5 items-center justify-center rounded-full text-theme-muted hover:bg-slate-800 hover:text-white"
         >
@@ -100,10 +120,13 @@
         placeholder="Cari video..."
         value={localSearch}
         oninput={handleSearchInput}
+        bind:this={mobileSearchInput}
+        autofocus
         class="w-full rounded-full border border-theme-border bg-theme-bg py-2 pl-10 pr-10 text-sm text-slate-100 placeholder-theme-muted focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
       />
       {#if localSearch}
         <button
+          onpointerdown={(e) => e.preventDefault()}
           onclick={clearSearch}
           class="absolute right-3 flex h-5 w-5 items-center justify-center rounded-full text-theme-muted hover:bg-slate-800 hover:text-white"
         >
