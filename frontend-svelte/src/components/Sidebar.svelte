@@ -2,6 +2,7 @@
   import { appState } from "../lib/state.svelte.js";
   import { slugify } from "../lib/utils.js";
   import { deleteFolder } from "../lib/api.js";
+  import Logo from "./Logo.svelte";
 
   function countVideosByFolder(folderId) {
     return appState.videos.filter((v) => v.folder_id === folderId).length;
@@ -85,20 +86,7 @@
   class="fixed inset-y-0 left-0 z-40 flex h-screen w-[280px] flex-col overflow-hidden border-r border-slate-800 bg-[#10182b] p-6 transition-transform duration-300 ease-in-out {appState.sidebarOpen ? 'translate-x-0' : '-translate-x-full'}"
 >
   <div class="mb-8 flex items-center justify-between">
-    <a
-      href="/"
-      onclick={(e) => {
-        e.preventDefault();
-        appState.navigate("/");
-      }}
-      class="flex items-center gap-3 text-2xl font-bold tracking-tight text-white font-heading"
-    >
-      <svg class="h-7 w-7 shrink-0" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-        <path d="M2.45 4.5L7.55 4.5L16 22.2L24.45 4.5L29.55 4.5L18.55 27.5L13.45 27.5Z" fill="#38bdf8" stroke="#38bdf8" stroke-width="1.4" stroke-linejoin="round"/>
-        <path d="M13.08 6L13.08 12.93L19.08 9.46Z" fill="#7dd3fc"/>
-      </svg>
-      <span>Vid<span class="text-sky-400">Me</span></span>
-    </a>
+    <Logo symbolClass="h-7 w-7 shrink-0" textClass="text-2xl font-heading" gradId="vidme-grad-side" />
     <button
       id="sidebarToggleBtn"
       onclick={() => appState.toggleSidebar()}
