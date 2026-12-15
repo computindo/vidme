@@ -1,5 +1,10 @@
 name: Release
 
+# Tag-triggered: build & push ONLY the versioned image (:vX.Y.Z).
+# :latest is owned solely by docker-build.yml on pushes to main, so a tag
+# pointing at an old commit can never overwrite the current :latest image.
+# GitHub Release publication is handled separately by Hermes (Composio API)
+# after this workflow succeeds.
 on:
   push:
     tags:
@@ -37,9 +42,8 @@ jobs:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
             type=ref,event=tag
-            type=raw,value=latest
 
-      - name: Build and push
+      - name: Build and push versioned image
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -47,5 +51,5 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=main
+          cache-to: type=gha,mode=max,scope=main
