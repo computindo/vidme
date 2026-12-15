@@ -274,10 +274,10 @@ pub async fn upload_chunk(
 
     let new_offset = current_offset + body.len() as u64;
 
-    // vidme-audit-log (06-12-26): info! per chunk — alat debug TUS (masalah
-    // sejak v0.1.2 belum teratasi). WAJIB dihapus/diturunkan setelah TUS
-    // terbukti benar pasca-merge ke main (tracker: WIKI/left task.md §vidme).
-    tracing::info!(
+    // vidme-tus-log-demote (15-12-26): dulu info! per chunk = noise tiap PATCH.
+    // Turun ke debug! — EnvFilter default vidme_backend=info tidak menampilkannya
+    // (bisa dinyalakan via RUST_LOG bila debug TUS dibutuhkan lagi).
+    tracing::debug!(
         "TUS chunk: {} offset {} -> {}",
         id, current_offset, new_offset
     );
