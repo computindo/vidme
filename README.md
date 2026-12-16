@@ -1,75 +1,53 @@
-# Vidme 🎬
+<a href="https://github.com/computindo/vidme"><img src="frontend-svelte/public/icons/icon-192.png" alt="Vidme logo" title="vidme" align="right" height="60px" /></a>
 
-Self-hosted video streaming, cataloging, and automated processing service.
-Backend **Rust (Axum)** + frontend **Svelte 5 SPA**, SQLite embedded, FFmpeg pipeline.
+# Vidme
 
-> Arsip rewrite: implementasi Node.js lama ada di [`computindo/vidme-archive`](https://github.com/computindo/vidme-archive) (read-only). Repo ini adalah versi Rust.
+[![Last Release](https://img.shields.io/github/v/release/computindo/vidme?logo=github&label=latest&style=flat-square)](https://github.com/computindo/vidme/releases)
+[![Build](https://img.shields.io/github/actions/workflow/status/computindo/vidme/docker-build.yml?branch=main&logo=github&style=flat-square)](https://github.com/computindo/vidme/actions/workflows/docker-build.yml)
 
----
+Vidme is a self-hosted video library and streaming server. It gives you your own private YouTube — browse, stream and upload your collection from any browser or phone.
 
-## 📁 Project Structure
+**Note**: The `dev` branch may be in an unstable or even broken state during development. Please use [releases](https://github.com/computindo/vidme/releases) instead of the `dev` branch in order to get a stable set of builds.
 
-```text
-vidme/
-├── backend-rust/                 # Axum server (:4100)
-│   ├── Cargo.toml
-│   └── src/
-│       ├── main.rs               # Router + SPA fallback + static root
-│       ├── config.rs             # Env: PORT, STORAGE_PATH, WEBDAV_*
-│       ├── state.rs              # AppState (pool, SSE, worker, in-flight TUS)
-│       ├── db/                   # sqlx SQLite: videos, folders, albums
-│       ├── media/                # probe (ffprobe), ffmpeg worker, inbox watcher
-│       └── routes/               # REST + TUS + WebDAV handlers
-├── frontend-svelte/              # Svelte 5 + Vite + Tailwind
-│   ├── index.html
-│   ├── public/                   # PWA manifest + icons
-│   ├── dist/                     # Build output (disajikan server)
-│   └── src/
-│       ├── App.svelte
-│       ├── components/           # Player, VideoGrid, UploadDrawer, ...
-│       └── lib/                  # api.js, tus.js, chunkPolicy.js, state
-├── docker/
-│   ├── Dockerfile                # Multi-stage Rust + frontend image
-│   └── docker-compose.yml
-└── README.md
+## Features
+
+- **Resumable TUS uploads** — adaptive chunk size (4 MB → 8 MB, picked from the speed of the last chunk), idempotent POST so an interrupted upload resumes in place, server-authoritative offset, **H.264 codec gate** on both client and server
+- **FFmpeg pipeline** — `+faststart` remux, 2×2 **storyboard** (four frames at 0/25/50/75%), animated **hover microclip** (`.clip.mp4`, `libx264`), thumbnail; progress over SSE (`/api/events`)
+- **WebDAV ingestion** (`/webdav/*`) — Basic Auth `PUT` from any client (CX File Explorer and friends), inbox watcher auto-import, **title+size dedup** (an identical retry no longer adds a duplicate row), `.folderid` sidecar picks the target folder
+- **Library browsing** — folders, series, tags, search, pagination, hero carousel of recent uploads
+- **Player** — Vidstack-based player with Vidme gestures: hold to play at 2×, double-click a side to seek 10 s
+- **PWA** — installable web app (`manifest.webmanifest`, 192/512 + maskable icons)
+- **Suggested deck** — a rotating set of suggestions, a new turn every 3 hours
+- **Downloads** — single video and bulk ZIP download
+- **SQLite (sqlx)** — WAL mode, migrations on startup
+- **Single container** — one small Alpine image with a static FFmpeg build bundled
+
+## Installation
+
+Vidme ships as a container image on the GitHub Container Registry: `ghcr.io/computindo/vidme`.
+
+### Docker
+
+```bash
+docker run -d --name vidme \
+  -p 4100:4100 \
+  -v vidme-data:/storage \
+  -e WEBDAV_USER=vidme \
+  -e WEBDAV_PASS=change-me \
+  ghcr.io/computindo/vidme:latest
 ```
 
----
-
-## 🌟 Key Features
-
-- **Svelte 5 SPA** — hero carousel recent uploads, grid katalog, album & tag pages, PWA installable (`manifest.webmanifest`, icons 192/512/maskable).
-- **Resumable TUS upload** (`/api/upload/tus`) — chunk adaptif 4MB → 8MB berdasarkan kecepatan chunk terakhir (hysteresis 0.9–1.0 MB/s, `chunkPolicy.js`), POST idempotent (resume upload in-flight), offset otoritas di server, codec gate H.264 di client **dan** server.
-- **FFmpeg pipeline** — fast-start remux `-c copy`, storyboard grid, microclip hover preview (`.clip.webm` libsvtav1), thumbnail; status jalan via SSE (`/api/events`).
-- **WebDAV ingestion** (`/webdav/*`, Basic Auth) — PUT dari client mana pun (CX File Explorer dll), watcher inbox impor otomatis, **dedup title+size** (retry identik tak lagi jadi baris ganda), sidecar `.folderid` untuk target folder.
-- **SQLite (sqlx)** — WAL, migrasi saat start, template DB di storage path.
-
----
-
-## ⚙️ Configuration (env)
-
-| Var | Default | Keterangan |
-|---|---|---|
-| `PORT` | `4100` | Listen port |
-| `STORAGE_PATH` | `/storage` | DB + media + `tus-chunks/` + `webdav-inbox/` |
-| `WEBDAV_USER` | `vidme` | Basic Auth user — **ganti di produksi** |
-| `WEBDAV_PASS` | `vidme123` | Basic Auth pass — **ganti di produksi** |
-
----
-
-## 🚀 Deployment
-
-### Docker (disarankan)
-
-Image terbit ke GHCR dari CI: `ghcr.io/computindo/vidme`.
+Or with the compose file in this repository:
 
 ```bash
 docker compose -f docker/docker-compose.yml up -d
 ```
 
-Akses: `http://localhost:4100`.
+Then open `http://localhost:4100`.
 
-### Build lokal
+**Note**: change the default WebDAV credentials (`vidme` / `vidme123`) before exposing the service.
+
+### Build from source
 
 ```bash
 # frontend
@@ -77,23 +55,49 @@ cd frontend-svelte && npm ci && npm run build
 
 # backend
 cd ../backend-rust && cargo build --release
-./target/release/vidme-backend   # butuh STORAGE_PATH terisi
+./target/release/vidme-backend   # expects STORAGE_PATH to exist
 ```
 
-Di dalam container frontend disajikan dari `/app/frontend` (lihat `resolve_frontend_path()` di `main.rs`).
+Inside the container the frontend is served from `/app/frontend` (see `resolve_frontend_path()` in `main.rs`). The image also bundles the `reprobe` maintenance binary.
 
----
+## Configuration
 
-## 🔌 API utama
+| Variable | Default | Description |
+|---|---|---|
+| `PORT` | `4100` | Listen port |
+| `STORAGE_PATH` | `/storage` | Database, media, `tus-chunks/` and `webdav-inbox/` |
+| `WEBDAV_USER` | `vidme` | Basic Auth user — change in production |
+| `WEBDAV_PASS` | `vidme123` | Basic Auth password — change in production |
+| `RUST_LOG` | `vidme_backend=info,tower_http=info` | Log filter (set in the image) |
 
-| Route | Keterangan |
+## API
+
+| Route | Description |
 |---|---|
-| `GET /api/videos`, `/api/videos/:id` | Katalog |
-| `PATCH /api/videos/:id`, `/pin` | Edit judul/tag/folder, pin |
-| `GET/POST /api/folders`, `/api/albums` | Folder & album |
-| `POST /api/upload/tus` + `HEAD/PATCH/DELETE /api/upload/tus/:id` | TUS resumable |
-| `ANY /webdav/*path` | WebDAV (PROPFIND/GET/PUT/DELETE/MKCOL) |
-| `GET /stream/:id`, `/thumb/:id`, `/storyboard/:id`, `/clip/:id` | Media |
-| `GET /api/events` | SSE realtime |
+| `GET /api/videos`, `GET /api/videos/:id` | Library listing and a single video |
+| `PATCH /api/videos/:id`, `DELETE /api/videos/:id`, `PATCH /api/videos/:id/pin` | Edit title/tags/folder, delete, pin |
+| `GET /api/suggestions` | Rotating suggested deck |
+| `GET/POST /api/folders`, `PATCH/DELETE /api/folders/:id` | Folders |
+| `GET/POST /api/albums`, `GET/PATCH/DELETE /api/albums/:id` | Series (stored as albums) |
+| `GET/POST/DELETE /api/albums/:id/videos`, `POST /api/albums/:id/cover` | Series membership and cover |
+| `POST /api/upload/tus`, `GET/HEAD/PATCH/DELETE /api/upload/tus/:id` | Resumable TUS upload |
+| `ANY /webdav/*path` | WebDAV: `OPTIONS`, `PROPFIND`, `GET`, `PUT`, `DELETE`, `MKCOL` |
+| `GET /stream/:id`, `/thumb/:id`, `/storyboard/:id`, `/clip/:id`, `/cover-image/:albumId` | Media and artwork |
+| `GET /download/:id`, `POST /api/videos/bulk-download` | Single and bulk downloads |
+| `GET /api/events` | SSE realtime events |
 
-Branch: `main` = rilis stabil (tag `vX.Y.Z` → image `:latest` + `:vX.Y.Z`), `dev` = integrasi (:4100 review). Merge `dev→main` wajib merge-commit; tag menunjuk merge commit.
+## Development
+
+### Project layout
+
+- `backend-rust/` — Rust backend (Axum): `main.rs`, `routes/`, `db/`, `media/`, `config.rs`
+- `frontend-svelte/` — Svelte 5 + Vite + Tailwind SPA; `dist/` is served by the backend
+- `docker/` — `Dockerfile` (multi-stage Rust + frontend build) and `docker-compose.yml`
+
+### Branches and releases
+
+`main` is the stable line: every push to `main` builds the `:latest` image, and annotated release tags `vX.Y.Z` build the matching `:<tag>` image. `dev` is the integration branch; pushes to `dev` build `:dev` for review. Merges from `dev` into `main` are merge commits.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
