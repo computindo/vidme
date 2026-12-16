@@ -150,7 +150,13 @@ pub async fn webdav_handler(
         }
 
         Method::PUT => {
-            handle_put(&state, &inbox_dir, &sub_path, req.into_body()).await
+            // vidme-webdav-put-log (15-12-26): Content-Length ikut dicatat supaya
+            // PUT yang putus di tengah bisa dibedakan dari PUT yang selesai.
+            let declared_len = headers
+                .get(header::CONTENT_LENGTH)
+                .and_then(|h| h.to_str().ok())
+                .and_then(|s| s.parse::<u64>().ok());
+            handle_put(&state, &inbox_dir, &sub_path, req.into_body(), declared_len).await
         }
 
         Method::GET => handle_get(&inbox_dir, &sub_path).await,
@@ -330,6 +336,7 @@ async fn handle_put(
     inbox_dir: &str,
     sub_path: &str,
     body: Body,
+    declared_len: Option<u64>,
 ) -> Response {
     if sub_path.is_empty() {
         return Response::builder()
@@ -339,8 +346,11 @@ async fn handle_put(
     }
 
     let target_path = PathBuf::from(inbox_dir).join(sub_path);
-    // Write to hidden tmp file `.<basename>.uploading` in the SAME directory as
-    // target, so the watcher skip (`starts_with('.')`) ignores it while streaming.
+    // Write to hidden tmp file `.<basename>.<rand>.uploading` in the SAME directory
+    // as target, so the watcher skip (`starts_with('.')`) ignores it while streaming.
+    // vidme-webdav-tmp-unique (15-12-26): suffix acak per request — dulu nama tmp
+    // deterministik `.{basename}.uploading`, dua PUT nama sama yang overlap (retry
+    // cepat setelah koneksi putus) saling menimpa file yang sama -> probe gagal 415.
     let basename = target_path
         .file_name()
         .and_then(|n| n.to_str())
@@ -353,11 +363,16 @@ async fn handle_put(
     if let Some(parent) = target_path.parent() {
         let _ = fs::create_dir_all(parent).await;
     }
-    let tmp_path = parent_dir.join(format!(".{}.uploading", basename));
+    let tmp_path = parent_dir.join(format!(
+        ".{}.{}.uploading",
+        basename,
+        &Uuid::new_v4().to_string()[..8]
+    ));
 
     let mut file = match File::create(&tmp_path).await {
         Ok(f) => f,
         Err(e) => {
+            tracing::error!("WebDAV PUT open tmp failed: {} ({})", sub_path, e);
             return Response::builder()
                 .status(StatusCode::INTERNAL_SERVER_ERROR)
                 .body(Body::from(e.to_string()))
@@ -365,13 +380,27 @@ async fn handle_put(
         }
     };
 
+    // vidme-webdav-put-log (15-12-26): PUT mulai tercatat (nama + panjang yang diklaim).
+    let started = std::time::Instant::now();
+    let mut received: u64 = 0;
+    tracing::info!(
+        "WebDAV PUT start: {} (declared {:?})",
+        sub_path,
+        declared_len
+    );
+
     let mut stream = body.into_data_stream();
     while let Some(chunk_res) = stream.next().await {
         match chunk_res {
             Ok(chunk) => {
+                received += chunk.len() as u64;
                 if let Err(e) = file.write_all(&chunk).await {
                     drop(file);
                     let _ = fs::remove_file(&tmp_path).await;
+                    tracing::error!(
+                        "WebDAV PUT write failed: {} after {} bytes: {}",
+                        sub_path, received, e
+                    );
                     return Response::builder()
                         .status(StatusCode::INTERNAL_SERVER_ERROR)
                         .body(Body::from(e.to_string()))
@@ -381,6 +410,14 @@ async fn handle_put(
             Err(e) => {
                 drop(file);
                 let _ = fs::remove_file(&tmp_path).await;
+                // Klien menutup koneksi sebelum body selesai (pola 400 nginx-level).
+                tracing::warn!(
+                    "WebDAV PUT aborted: {} after {} bytes in {} ms: {}",
+                    sub_path,
+                    received,
+                    started.elapsed().as_millis(),
+                    e
+                );
                 return Response::builder()
                     .status(StatusCode::BAD_REQUEST)
                     .body(Body::from(e.to_string()))
@@ -399,11 +436,25 @@ async fn handle_put(
             let codec = meta.codec.as_deref().unwrap_or("unknown").to_string();
             if !probe::is_codec_allowed(&codec) {
                 let _ = fs::remove_file(&tmp_path).await;
+                tracing::warn!(
+                    "WebDAV PUT rejected (codec {}): {} after {} bytes in {} ms",
+                    codec,
+                    sub_path,
+                    received,
+                    started.elapsed().as_millis()
+                );
                 return unsupported_media(&format!("Only H.264 video is accepted (got: {})", codec));
             }
         }
         Err(e) => {
             let _ = fs::remove_file(&tmp_path).await;
+            tracing::warn!(
+                "WebDAV PUT rejected (invalid video): {} after {} bytes in {} ms: {}",
+                sub_path,
+                received,
+                started.elapsed().as_millis(),
+                e
+            );
             return unsupported_media(&format!("Invalid video file: {}", e));
         }
     }
@@ -434,7 +485,12 @@ async fn handle_put(
     }
 
     let final_size = fs::metadata(&target_path).await.map(|m| m.len()).unwrap_or(0);
-    tracing::info!("WebDAV PUT complete: {} ({} bytes)", sub_path, final_size);
+    tracing::info!(
+        "WebDAV PUT complete: {} ({} bytes, {} ms)",
+        sub_path,
+        final_size,
+        started.elapsed().as_millis()
+    );
 
     Response::builder()
         .status(StatusCode::CREATED)

@@ -13,6 +13,22 @@
       : []
   );
 
+  // vidme-img-fallback-once (16-12-26): error pertama -> thumb sekali;
+  // error kedua (thumb juga hilang) -> placeholder + lepas handler,
+  // supaya tidak loop request 404 tanpa henti.
+  const IMG_PLACEHOLDER =
+    "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+  function onImgError(e) {
+    const t = e.currentTarget ?? e.target;
+    if (t.dataset.vidmeFallback) {
+      t.onerror = null;
+      t.src = IMG_PLACEHOLDER;
+      return;
+    }
+    t.dataset.vidmeFallback = "1";
+    t.src = `/thumb/${video.id}`;
+  }
+
   function openTag(e, tag) {
     e.stopPropagation();
     appState.navigate(`/tag/${slugify(tag)}`);
@@ -111,7 +127,7 @@
         src={`/storyboard/${video.id}?v=${video.has_storyboard ? 1 : 0}`}
         alt={video.title}
         class="h-full w-full object-contain transition-transform duration-300 group-hover:scale-105"
-        onerror={(e) => (e.target.src = `/thumb/${video.id}`)}
+        onerror={onImgError}
         loading="lazy"
       />
     {/if}

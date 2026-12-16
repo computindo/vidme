@@ -59,6 +59,15 @@
 
   const totalPages = $derived(Math.max(1, Math.ceil(listItems.length / PAGE_SIZE)));
 
+  // vidme-search-paging (16-12-26): halaman aktif tidak pernah melampaui
+  // totalPages hasil sekarang (hasil menyusut saat kata kunci diganti).
+  // Dilewati saat data belum termuat supaya deep-link ?page= tidak ter-reset.
+  $effect(() => {
+    if (appState.videos.length > 0 && appState.page > totalPages) {
+      appState.page = 1;
+    }
+  });
+
   const pagedItems = $derived.by(() => {
     const start = (appState.page - 1) * PAGE_SIZE;
     return listItems.slice(start, start + PAGE_SIZE);
@@ -171,7 +180,9 @@
         {/each}
       </div>
 
-      {#if totalPages > 1 && !appState.searchQuery && !appState.virtualView}
+      <!-- vidme-search-paging (16-12-26): bar tampil juga untuk search dan virtual view;
+           sebelumnya disembunyikan khusus keduanya sementara daftar tetap terpotong 20. -->
+      {#if totalPages > 1}
         <div class="mt-10 flex items-center justify-center gap-1.5">
           <button
             onclick={() => setPage(appState.page - 1)}

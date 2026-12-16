@@ -13,6 +13,30 @@
 
   const stagedCount = $derived(uploadQueue.filter((q) => q.status === 'staged').length);
 
+  // vidme-upload-follow (15-12-26): pola lirik — daftar antrian menarik kembali
+  // ke kartu yang SEDANG diunggah tiap antrian pindah (video selesai -> berikutnya).
+  // Tanpa highlight; hanya scroll. Kartu dikoleksi via aksi trackCard.
+  const activeUploadId = $derived(
+    uploadQueue.find((q) => q.status === 'uploading')?.id ?? null
+  );
+  const cardEls = new Map();
+
+  function trackCard(node, id) {
+    cardEls.set(id, node);
+    return {
+      destroy() {
+        cardEls.delete(id);
+      },
+    };
+  }
+
+  $effect(() => {
+    const id = activeUploadId;
+    if (!id) return;
+    const el = cardEls.get(id);
+    if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  });
+
   function handleFileSelect(files) {
     if (!files || files.length === 0) return;
     for (const f of Array.from(files)) {
@@ -240,7 +264,10 @@
       {#if uploadQueue.length > 0}
         <div class="mt-6 max-h-56 overflow-y-auto space-y-3 pr-1">
           {#each uploadQueue as item (item.id)}
-            <div class="rounded-xl border border-theme-border bg-theme-card p-3 shadow-sm">
+            <div
+              class="rounded-xl border border-theme-border bg-theme-card p-3 shadow-sm"
+              use:trackCard={item.id}
+            >
               <div class="flex items-start justify-between gap-2 text-xs">
                 {#if item.status === 'staged'}
                   <div class="flex flex-1 flex-col gap-1.5 min-w-0">

@@ -1,7 +1,8 @@
 <script>
   import { appState } from "../lib/state.svelte.js";
   import { slugify } from "../lib/utils.js";
-  import { deleteFolder } from "../lib/api.js";
+  import { deleteFolder, renameFolder } from "../lib/api.js";
+  import Logo from "./Logo.svelte";
 
   function countVideosByFolder(folderId) {
     return appState.videos.filter((v) => v.folder_id === folderId).length;
@@ -13,44 +14,36 @@
 
   // vidme-sidebar-series-tags (08-12-26): tagList/tagsOpen dipindah ke TagIndex.
 
-  // vidme-folder-hold-delete (07-12-26): hold 600ms pada row folder membuka
-  // modal hapus. Klik biasa tetap navigate; klik terpicu hold ditelan.
+  // vidme-folder-action-menu (16-12-26): tombol titik-tiga per row folder
+  // membuka popup menu Rename folder / Hapus folder di semua tampilan.
+  // Pencet-tahan HANYA untuk pointer sentuh (mobile, keputusan user) dan
+  // membuka popup yang sama; hold mouse dimatikan. Klik biasa tetap navigate.
   const HOLD_MS = 600;
   let holdTimer = null;
-  let holdFolderId = null;
   let suppressClickUntil = 0;
+  let menuFolderId = $state(null);
+  let categoriesOpen = $state(false);
 
   function countChildren(folderId) {
     return (appState.folders || []).filter((f) => f.parent_id === folderId).length;
   }
 
+  function openFolderMenu(folder) {
+    menuFolderId = menuFolderId === folder.id ? null : folder.id;
+  }
+
+  function closeFolderMenu() {
+    menuFolderId = null;
+  }
+
   function startHold(folder, e) {
-    // Hanya pointer utama; mouse + sentuh sama-sama jalan lewat pointer events.
-    if (e && e.isPrimary === false) return;
+    if (!e || e.pointerType !== "touch") return;
+    if (e.isPrimary === false) return;
     cancelHold();
-    holdFolderId = folder.id;
-    holdTimer = setTimeout(async () => {
+    holdTimer = setTimeout(() => {
       holdTimer = null;
       suppressClickUntil = Date.now() + 800;
-      const videoCount = countVideosByFolder(folder.id);
-      const childCount = countChildren(folder.id);
-      const ok = await appState.askConfirm({
-        title: `Hapus folder "${folder.name}"?`,
-        message:
-          `Folder akan dihapus.\n` +
-          `• ${videoCount} video di dalamnya pindah ke Uncategorized (tidak ikut terhapus).\n` +
-          `• ${childCount} subfolder naik ke folder induknya.\n` +
-          `Tindakan ini tidak dapat dibatalkan.`,
-        confirmLabel: "Hapus folder",
-      });
-      if (!ok) return;
-      appState.setConfirmBusy(true);
-      try {
-        await deleteFolder(folder.id);
-      } finally {
-        appState.setConfirmBusy(false);
-        appState.resolveConfirm(false);
-      }
+      menuFolderId = folder.id;
     }, HOLD_MS);
   }
 
@@ -59,7 +52,41 @@
       clearTimeout(holdTimer);
       holdTimer = null;
     }
-    holdFolderId = null;
+  }
+
+  async function handleRenameFolder(folder) {
+    closeFolderMenu();
+    const name = await appState.askInput({
+      title: `Rename folder "${folder.name}"`,
+      placeholder: "Nama folder baru",
+      initialValue: folder.name,
+      submitLabel: "Simpan",
+    });
+    if (!name || name === folder.name) return;
+    await renameFolder(folder.id, name);
+  }
+
+  async function handleDeleteFolder(folder) {
+    closeFolderMenu();
+    const videoCount = countVideosByFolder(folder.id);
+    const childCount = countChildren(folder.id);
+    const ok = await appState.askConfirm({
+      title: `Hapus folder "${folder.name}"?`,
+      message:
+        `Folder akan dihapus.\n` +
+        `• ${videoCount} video di dalamnya pindah ke Uncategorized (tidak ikut terhapus).\n` +
+        `• ${childCount} subfolder naik ke folder induknya.\n` +
+        `Tindakan ini tidak dapat dibatalkan.`,
+      confirmLabel: "Hapus folder",
+    });
+    if (!ok) return;
+    appState.setConfirmBusy(true);
+    try {
+      await deleteFolder(folder.id);
+    } finally {
+      appState.setConfirmBusy(false);
+      appState.resolveConfirm(false);
+    }
   }
 
   function onFolderClick(folder, e) {
@@ -68,9 +95,12 @@
       e.stopPropagation();
       return;
     }
+    closeFolderMenu();
     appState.navigate(`/${slugify(folder.name)}`);
   }
 </script>
+
+<svelte:window onkeydown={(e) => { if (e.key === "Escape") closeFolderMenu(); }} />
 
 {#if appState.sidebarOpen}
   <div
@@ -80,25 +110,21 @@
   ></div>
 {/if}
 
+{#if menuFolderId}
+  <button
+    type="button"
+    aria-label="Tutup menu folder"
+    class="fixed inset-0 z-30 cursor-default"
+    onclick={closeFolderMenu}
+  ></button>
+{/if}
+
 <aside
   id="sidebar"
   class="fixed inset-y-0 left-0 z-40 flex h-screen w-[280px] flex-col overflow-hidden border-r border-slate-800 bg-[#10182b] p-6 transition-transform duration-300 ease-in-out {appState.sidebarOpen ? 'translate-x-0' : '-translate-x-full'}"
 >
   <div class="mb-8 flex items-center justify-between">
-    <a
-      href="/"
-      onclick={(e) => {
-        e.preventDefault();
-        appState.navigate("/");
-      }}
-      class="flex items-center gap-3 text-2xl font-bold tracking-tight text-white font-heading"
-    >
-      <svg class="h-7 w-7 shrink-0" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-        <path d="M2.45 4.5L7.55 4.5L16 22.2L24.45 4.5L29.55 4.5L18.55 27.5L13.45 27.5Z" fill="#38bdf8" stroke="#38bdf8" stroke-width="1.4" stroke-linejoin="round"/>
-        <path d="M13.08 6L13.08 12.93L19.08 9.46Z" fill="#7dd3fc"/>
-      </svg>
-      <span>Vid<span class="text-sky-400">Me</span></span>
-    </a>
+    <Logo symbolClass="h-7 w-7 shrink-0" textClass="text-2xl font-heading" gradId="vidme-grad-side" />
     <button
       id="sidebarToggleBtn"
       onclick={() => appState.toggleSidebar()}
@@ -155,9 +181,46 @@
       <span class="text-xs text-slate-500">{landscapeCount}</span>
     </button>
 
+    <!-- vidme-sidebar-dropdown (16-12-26): parent CATEGORIES collapsible
+         sesuai referensi user — mulai tertutup, chevron berotasi saat terbuka,
+         anak tepat dua: SERIES dan TAGS langsung ke halaman kumpulannya. -->
+    <button
+      type="button"
+      aria-expanded={categoriesOpen}
+      onclick={() => (categoriesOpen = !categoriesOpen)}
+      class="flex w-full items-center justify-between rounded-xl px-4 py-3 text-xs font-black uppercase tracking-wider transition-all cursor-pointer {categoriesOpen ? 'text-white bg-slate-800/60' : 'text-slate-400 hover:text-white hover:bg-slate-800'}"
+    >
+      <span class="flex items-center gap-3">
+        <span class="material-symbols text-xl">layers</span>
+        <span>Categories</span>
+      </span>
+      <span class="material-symbols text-base transition-transform duration-200 {categoriesOpen ? 'rotate-180 text-indigo-300' : 'text-slate-500'}">expand_more</span>
+    </button>
+    {#if categoriesOpen}
+      <div class="overflow-hidden pl-6 border-l-2 border-slate-700/60 ml-6 space-y-1">
+        <button
+          type="button"
+          onclick={() => appState.navigate("/series")}
+          class="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-[11px] font-bold uppercase tracking-wider transition-all cursor-pointer {appState.currentRoute === 'seriesIndex' ? 'text-indigo-300' : 'text-slate-400 hover:text-white'}"
+        >
+          <span class="material-symbols text-base">photo_library</span>
+          <span>Series</span>
+          <span class="ml-auto text-[10px] text-slate-500">{appState.albums.length}</span>
+        </button>
+        <button
+          type="button"
+          onclick={() => appState.navigate("/tags")}
+          class="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-[11px] font-bold uppercase tracking-wider transition-all cursor-pointer {appState.currentRoute === 'tagIndex' ? 'text-indigo-300' : 'text-slate-400 hover:text-white'}"
+        >
+          <span class="material-symbols text-base">sell</span>
+          <span>Tags</span>
+        </button>
+      </div>
+    {/if}
+
     {#if appState.folders.length > 0}
       {#each appState.folders as folder (folder.id)}
-        <div class="flex items-center rounded-lg hover:bg-slate-800">
+        <div class="relative flex items-center rounded-lg hover:bg-slate-800">
           <button
             onclick={(e) => onFolderClick(folder, e)}
             onpointerdown={(e) => startHold(folder, e)}
@@ -165,37 +228,50 @@
             onpointerleave={cancelHold}
             onpointercancel={cancelHold}
             oncontextmenu={(e) => e.preventDefault()}
-            title="Klik untuk buka • tahan 600ms untuk hapus"
+            title="Klik untuk buka • titik tiga untuk rename/hapus"
             class="flex flex-1 items-center gap-3 py-2 px-3 text-left text-sm font-medium transition-colors truncate select-none touch-pan-y {appState.activeFolderId === folder.id ? "text-indigo-300" : "text-slate-400"}"
           >
             <span class="material-symbols text-xl text-slate-400">folder</span>
             <span class="truncate">{folder.name}</span>
             <span class="ml-auto text-xs text-slate-500">{countVideosByFolder(folder.id)}</span>
           </button>
+          <button
+            type="button"
+            aria-label={`Aksi folder ${folder.name}`}
+            title="Rename / hapus folder"
+            onclick={(e) => { e.stopPropagation(); openFolderMenu(folder); }}
+            class="mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-700 hover:text-white cursor-pointer"
+          >
+            <span class="material-symbols text-lg">more_horiz</span>
+          </button>
+          {#if menuFolderId === folder.id}
+            <div
+              role="menu"
+              class="absolute right-2 top-full z-50 mt-1 w-44 rounded-xl border border-slate-700 bg-[#1e293b] p-1 shadow-2xl"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                onclick={() => handleRenameFolder(folder)}
+                class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-slate-200 transition-colors hover:bg-slate-700 cursor-pointer"
+              >
+                <span class="material-symbols text-base">edit</span>
+                Rename folder
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onclick={() => handleDeleteFolder(folder)}
+                class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-red-300 transition-colors hover:bg-red-950/60 cursor-pointer"
+              >
+                <span class="material-symbols text-base">delete</span>
+                Hapus folder
+              </button>
+            </div>
+          {/if}
         </div>
       {/each}
     {/if}
 
-    <!-- vidme-sidebar-series-tags (08-12-26): Albums & Tags hardcode diganti
-         dua entry collapsed — klik = navigate ke halaman index /series & /tags.
-         Daftar item tidak lagi dimunculkan di sidebar ("cukup sub-nya aja"). -->
-    <button
-      onclick={() => appState.navigate("/series")}
-      class="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors {appState.currentRoute === 'seriesIndex' ? 'text-indigo-300 bg-slate-800' : 'text-slate-400 hover:bg-slate-800'}"
-    >
-      <span class="material-symbols text-xl text-slate-400">photo_library</span>
-      <span>Series</span>
-      <span class="ml-auto text-xs text-slate-500">{appState.albums.length}</span>
-      <span class="material-symbols text-base text-slate-500">chevron_right</span>
-    </button>
-
-    <button
-      onclick={() => appState.navigate("/tags")}
-      class="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors {appState.currentRoute === 'tagIndex' ? 'text-indigo-300 bg-slate-800' : 'text-slate-400 hover:bg-slate-800'}"
-    >
-      <span class="material-symbols text-xl text-slate-400">sell</span>
-      <span>Tags</span>
-      <span class="material-symbols text-base text-slate-500">chevron_right</span>
-    </button>
   </nav>
 </aside>

@@ -13,9 +13,10 @@
   const busy = $derived(appState._confirmBusy);
 
   // Fokus awal: input mode -> field teks; confirm mode -> tombol Batal (aman).
+  // vidme-askinput-initial (16-12-26): mode input terisi initialValue bila ada (rename folder).
   $effect(() => {
     if (!req) return;
-    inputValue = "";
+    inputValue = req.mode === "input" ? (req.initialValue ?? "") : "";
     queueMicrotask(() => {
       if (req.mode === "input") inputEl?.focus();
       else cancelBtnEl?.focus();

@@ -42,11 +42,11 @@ class GlobalState {
     });
   }
 
-  askInput({ title = "Input", placeholder = "", submitLabel = "Simpan", cancelLabel = "Batal" } = {}) {
+  askInput({ title = "Input", placeholder = "", initialValue = "", submitLabel = "Simpan", cancelLabel = "Batal" } = {}) {
     this._confirmBusy = false;
     return new Promise((resolve) => {
       this._confirmResolve = resolve;
-      this.confirmRequest = { mode: "input", title, placeholder, submitLabel, cancelLabel };
+      this.confirmRequest = { mode: "input", title, placeholder, initialValue, submitLabel, cancelLabel };
     });
   }
 
