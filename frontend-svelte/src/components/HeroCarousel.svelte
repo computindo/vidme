@@ -6,6 +6,22 @@
   let previewVideoId = $state(null);
   let hoverTimeout = null;
 
+  // vidme-img-fallback-once (16-12-26): error pertama -> thumb sekali;
+  // error kedua (thumb juga hilang) -> placeholder + lepas handler,
+  // supaya tidak loop request 404 tanpa henti.
+  const IMG_PLACEHOLDER =
+    "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+  function onImgError(e, id) {
+    const t = e.currentTarget ?? e.target;
+    if (t.dataset.vidmeFallback) {
+      t.onerror = null;
+      t.src = IMG_PLACEHOLDER;
+      return;
+    }
+    t.dataset.vidmeFallback = "1";
+    t.src = `/thumb/${id}`;
+  }
+
   function nextSlide() {
     if (slides.length === 0) return;
     clearTimeout(hoverTimeout);
@@ -123,7 +139,7 @@
                 src={`/storyboard/${slide.id}?v=${slide.has_storyboard ? 1 : 0}`}
                 alt={slide.title}
                 class="h-full w-full object-cover"
-                onerror={(e) => (e.target.src = `/thumb/${slide.id}`)}
+                onerror={(e) => onImgError(e, slide.id)}
               />
             {/if}
 

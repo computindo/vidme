@@ -1,4 +1,5 @@
 import { appState } from './state.svelte.js';
+import { slugify } from './utils.js';
 
 export async function fetchVideos() {
   try {
@@ -101,6 +102,29 @@ export async function deleteFolder(id) {
     return true;
   } catch (err) {
     appState.addToast(`Gagal menghapus folder: ${err.message}`, 'error');
+    return false;
+  }
+}
+
+// vidme-folder-action-menu (16-12-26): rename folder via PATCH yang
+// sudah ada di backend (routes/mod.rs PATCH /api/folders/:id).
+export async function renameFolder(id, name) {
+  try {
+    const wasActive = appState.activeFolderId === id;
+    const res = await fetch(`/api/folders/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    await fetchFolders();
+    if (wasActive) {
+      appState.navigate(`/${slugify(name)}`);
+    }
+    appState.addToast('Folder diganti nama', 'success');
+    return true;
+  } catch (err) {
+    appState.addToast(`Gagal mengganti nama folder: ${err.message}`, 'error');
     return false;
   }
 }

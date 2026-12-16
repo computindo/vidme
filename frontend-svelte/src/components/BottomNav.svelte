@@ -4,7 +4,8 @@
   const isHomeActive = $derived(!appState.virtualView && !appState.activeFolderId && appState.currentRoute !== "player");
 </script>
 
-{#if !appState.isSelectMode}
+<!-- vidme-bottomnav-sidebar (16-12-26): bottom bar ikut hilang saat sidebar terbuka di mobile. -->
+{#if !appState.isSelectMode && !appState.sidebarOpen}
 <nav id="bottomNav" class="fixed inset-x-0 bottom-0 z-40 flex justify-around items-center border-t border-slate-800 bg-[#10182b] p-3 lg:hidden select-none">
   <button
     onclick={() => appState.navigate("/")}
