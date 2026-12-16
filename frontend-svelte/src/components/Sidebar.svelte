@@ -181,6 +181,43 @@
       <span class="text-xs text-slate-500">{landscapeCount}</span>
     </button>
 
+    <!-- vidme-sidebar-dropdown (16-12-26): parent CATEGORIES collapsible
+         sesuai referensi user — mulai tertutup, chevron berotasi saat terbuka,
+         anak tepat dua: SERIES dan TAGS langsung ke halaman kumpulannya. -->
+    <button
+      type="button"
+      aria-expanded={categoriesOpen}
+      onclick={() => (categoriesOpen = !categoriesOpen)}
+      class="flex w-full items-center justify-between rounded-xl px-4 py-3 text-xs font-black uppercase tracking-wider transition-all cursor-pointer {categoriesOpen ? 'text-white bg-slate-800/60' : 'text-slate-400 hover:text-white hover:bg-slate-800'}"
+    >
+      <span class="flex items-center gap-3">
+        <span class="material-symbols text-xl">layers</span>
+        <span>Categories</span>
+      </span>
+      <span class="material-symbols text-base transition-transform duration-200 {categoriesOpen ? 'rotate-180 text-indigo-300' : 'text-slate-500'}">expand_more</span>
+    </button>
+    {#if categoriesOpen}
+      <div class="overflow-hidden pl-6 border-l-2 border-slate-700/60 ml-6 space-y-1">
+        <button
+          type="button"
+          onclick={() => appState.navigate("/series")}
+          class="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-[11px] font-bold uppercase tracking-wider transition-all cursor-pointer {appState.currentRoute === 'seriesIndex' ? 'text-indigo-300' : 'text-slate-400 hover:text-white'}"
+        >
+          <span class="material-symbols text-base">photo_library</span>
+          <span>Series</span>
+          <span class="ml-auto text-[10px] text-slate-500">{appState.albums.length}</span>
+        </button>
+        <button
+          type="button"
+          onclick={() => appState.navigate("/tags")}
+          class="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-[11px] font-bold uppercase tracking-wider transition-all cursor-pointer {appState.currentRoute === 'tagIndex' ? 'text-indigo-300' : 'text-slate-400 hover:text-white'}"
+        >
+          <span class="material-symbols text-base">sell</span>
+          <span>Tags</span>
+        </button>
+      </div>
+    {/if}
+
     {#if appState.folders.length > 0}
       {#each appState.folders as folder (folder.id)}
         <div class="relative flex items-center rounded-lg hover:bg-slate-800">
@@ -236,41 +273,5 @@
       {/each}
     {/if}
 
-    <!-- vidme-sidebar-dropdown (16-12-26): parent CATEGORIES collapsible
-         sesuai referensi user — mulai tertutup, chevron berotasi saat terbuka,
-         anak tepat dua: SERIES dan TAGS langsung ke halaman kumpulannya. -->
-    <button
-      type="button"
-      aria-expanded={categoriesOpen}
-      onclick={() => (categoriesOpen = !categoriesOpen)}
-      class="flex w-full items-center justify-between rounded-xl px-4 py-3 text-xs font-black uppercase tracking-wider transition-all cursor-pointer {categoriesOpen ? 'text-white bg-slate-800/60' : 'text-slate-400 hover:text-white hover:bg-slate-800'}"
-    >
-      <span class="flex items-center gap-3">
-        <span class="material-symbols text-xl">layers</span>
-        <span>Categories</span>
-      </span>
-      <span class="material-symbols text-base transition-transform duration-200 {categoriesOpen ? 'rotate-180 text-indigo-300' : 'text-slate-500'}">expand_more</span>
-    </button>
-    {#if categoriesOpen}
-      <div class="overflow-hidden pl-6 border-l-2 border-slate-700/60 ml-6 space-y-1">
-        <button
-          type="button"
-          onclick={() => appState.navigate("/series")}
-          class="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-[11px] font-bold uppercase tracking-wider transition-all cursor-pointer {appState.currentRoute === 'seriesIndex' ? 'text-indigo-300' : 'text-slate-400 hover:text-white'}"
-        >
-          <span class="material-symbols text-base">photo_library</span>
-          <span>Series</span>
-          <span class="ml-auto text-[10px] text-slate-500">{appState.albums.length}</span>
-        </button>
-        <button
-          type="button"
-          onclick={() => appState.navigate("/tags")}
-          class="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-[11px] font-bold uppercase tracking-wider transition-all cursor-pointer {appState.currentRoute === 'tagIndex' ? 'text-indigo-300' : 'text-slate-400 hover:text-white'}"
-        >
-          <span class="material-symbols text-base">sell</span>
-          <span>Tags</span>
-        </button>
-      </div>
-    {/if}
   </nav>
 </aside>

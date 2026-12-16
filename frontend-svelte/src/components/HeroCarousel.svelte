@@ -154,7 +154,7 @@
                 {slide.title}
               </h2>
               <p class="mt-1 text-xs text-slate-300 md:text-sm">
-                Diproses &bull; {slide.is_portrait ? "Portrait" : "Landscape"}
+                {slide.is_portrait ? "Portrait" : "Landscape"}
               </p>
             </div>
           </div>

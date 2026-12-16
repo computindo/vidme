@@ -1,70 +1,28 @@
 <script>
-  import { onMount, onDestroy } from "svelte";
+  import { onDestroy } from "svelte";
   import { appState } from "../lib/state.svelte.js";
   import { updateVideoTitle, setVideoTags } from "../lib/api.js";
   import { fmt, slugify } from "../lib/utils.js";
-
-  const SKIP_S = 5;
+  import "vidstack/player";
+  import "vidstack/player/ui";
+  import "vidstack/player/layouts/default";
+  import "vidstack/player/styles/default/theme.css";
+  import "vidstack/player/styles/default/layouts/video.css";
 
   const video = $derived(appState.activeVideo);
 
-  let videoEl = $state(null);
-  let isPlaying = $state(false);
-  let currentTime = $state(0);
-  let duration = $state(0);
-  let volume = $state(1);
-  let isMuted = $state(false);
-  let isFullscreen = $state(false);
-  let showControls = $state(true);
-  let controlsTimeout = null;
+  let playerEl = $state(null);
+  let wrapperEl = $state(null);
 
   let isHolding2x = $state(false);
   let holdTimer = null;
   let wasHolding = false;
   let previousRate = 1.0;
 
-  let isScrubbing = $state(false);
-  let wasPlayingBeforeScrub = false;
-  let skipFeedback = $state(null);
-  let feedbackTimer = null;
-
   let isEditingTitle = $state(false);
   let editedTitle = $state("");
 
   let tagInput = $state("");
-
-  // vidme-player-ui (05-12-26, revisi 06-12-26): CSS/UI only — engine tetap
-  // <video> native. State kontrol: buffering, tooltip seek, volume slider
-  // (state `volume` sebelumnya tak terpakai). Flash tengah + speed menu + PiP
-  // dihapus 06-12-26 per keputusan user (referensi murni tanpa ketiganya);
-  // klik 1x tetap toggle play/pause.
-  const SKIP_BIG = 10;
-  let isBuffering = $state(false);
-  let hoverTime = $state(null);
-  let hoverLeftPct = $state(0);
-  let bufferedEnd = $state(0);
-
-  function setVolume(v) {
-    if (!videoEl) return;
-    volume = Math.max(0, Math.min(1, v));
-    videoEl.volume = volume;
-    if (volume > 0) {
-      videoEl.muted = false;
-      isMuted = false;
-    }
-  }
-
-  function handleProgress() {
-    if (!videoEl || videoEl.buffered.length === 0) return;
-    bufferedEnd = videoEl.buffered.end(videoEl.buffered.length - 1);
-  }
-
-  function handleScrubberHover(e) {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const pos = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    hoverTime = pos * (duration || 0);
-    hoverLeftPct = pos * 100;
-  }
 
   function saveTags() {
     if (!video) return;
@@ -81,184 +39,69 @@
       : []
   );
 
-  function togglePlay() {
-    if (!videoEl) return;
-    if (wasHolding) {
-      wasHolding = false;
-      return;
-    }
-    if (videoEl.paused) {
-      videoEl.play().catch(() => {});
-    } else {
-      videoEl.pause();
-    }
-    resetControlsTimeout();
-  }
-
-  function handleTimeUpdate() {
-    if (!videoEl || isScrubbing) return;
-    currentTime = videoEl.currentTime;
-    duration = videoEl.duration || 0;
-  }
-
-  function handleScrubberPointerDown(e) {
-    if (!videoEl) return;
-    isScrubbing = true;
-    wasPlayingBeforeScrub = !videoEl.paused;
-    if (wasPlayingBeforeScrub) videoEl.pause();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    seekFromPointer(e);
-  }
-
-  function handleScrubberPointerMove(e) {
-    if (!isScrubbing) return;
-    seekFromPointer(e);
-  }
-
-  function handleScrubberPointerUp(e) {
-    if (!isScrubbing) return;
-    seekFromPointer(e);
-    isScrubbing = false;
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch (_) {}
-    if (wasPlayingBeforeScrub && videoEl) {
-      videoEl.play().catch(() => {});
-    }
-  }
-
-  function seekFromPointer(e) {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const pos = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    const targetTime = pos * (duration || 0);
-    currentTime = targetTime;
-    if (videoEl) {
-      videoEl.currentTime = targetTime;
-    }
-  }
-
-  // vidme-player-ui (05-12-26): klik/tap 1x di surface = toggle play/pause ala
-  // jellyfin-web (dulu cuma menampilkan kontrol). Dblclick zona kiri/kanan
-  // tetap seek (sekarang 10s), hold tengah tetap 2x (fitur Vidme).
-  function handleSurfaceClick(e) {
-    e?.stopPropagation?.();
-    togglePlay();
-  }
-
-  function showSkipFeedback(text, side) {
-    clearTimeout(feedbackTimer);
-    skipFeedback = { text, side };
-    feedbackTimer = setTimeout(() => {
-      skipFeedback = null;
-    }, 700);
-  }
-
-  function toggleMute() {
-    if (!videoEl) return;
-    videoEl.muted = !videoEl.muted;
-    isMuted = videoEl.muted;
-  }
-
-  function toggleFullscreen() {
-    const wrap = document.getElementById("player-wrapper");
-    if (!document.fullscreenElement) {
-      wrap?.requestFullscreen?.();
-      isFullscreen = true;
-    } else {
-      document.exitFullscreen?.();
-      isFullscreen = false;
-    }
-  }
-
-  function skipTime(seconds) {
-    if (!videoEl) return;
-    videoEl.currentTime = Math.max(0, Math.min(videoEl.duration || 0, videoEl.currentTime + seconds));
-  }
-
+  // vidme-vidstack-player (16-12-26): inti player memakai Vidstack
+  // (<media-player> + Default Layout); backend tetap Rust murni dan sumber
+  // tetap /stream/:id. Klik permukaan, keyboard, scrubber, volume, dan
+  // fullscreen adalah perilaku bawaan Vidstack. Gesture khas Vidme
+  // dipertahankan sebagai lapisan di atas elemen player: tahan >250ms
+  // saat bermain = kecepatan 2x selama ditahan. Double-click seek kanan/kiri
+  // ditangani handleDblClick; seek bawaan gesture Vidstack dimatikan pada
+  // jendela double-click (lihat $effect media-seek-request di bawah).
   function handlePointerDown(e) {
     if (e.button !== 0 && e.pointerType === "mouse") return;
+    // Klik kedua cepat berturut-turut = kandidat double-click: persenjatai
+    // penekanan seek bawaan Vidstack supaya seek hanya terjadi sekali
+    // lewat handleDblClick.
+    const now = Date.now();
+    if (now - lastPointerDownAt < 450) {
+      suppressSeekUntil = now + 800;
+    }
+    lastPointerDownAt = now;
     wasHolding = false;
     clearTimeout(holdTimer);
     holdTimer = setTimeout(() => {
-      if (videoEl && !videoEl.paused) {
-        previousRate = videoEl.playbackRate;
-        videoEl.playbackRate = 2.0;
+      if (playerEl && !playerEl.paused) {
+        previousRate = playerEl.playbackRate;
+        playerEl.playbackRate = 2.0;
         isHolding2x = true;
         wasHolding = true;
       }
     }, 250);
   }
 
-  function handlePointerUp() {
+  let suppressClickUntil = 0;
+  let lastPointerDownAt = 0;
+  let suppressSeekUntil = 0;
+
+  function handlePointerUpCapture(e) {
     clearTimeout(holdTimer);
-    if (isHolding2x && videoEl) {
-      videoEl.playbackRate = previousRate || 1.0;
+    if (isHolding2x && playerEl) {
+      playerEl.playbackRate = previousRate || 1.0;
       isHolding2x = false;
+      // Vidstack menoggle play/pause pada pointerup gesture-nya — hentikan
+      // di capture phase supaya pelepasan sesudah hold 2x tidak ikut pause.
+      suppressClickUntil = Date.now() + 800;
+      e.stopPropagation();
+      e.preventDefault();
+    }
+    wasHolding = false;
+  }
+
+  function handleClickCapture(e) {
+    if (Date.now() < suppressClickUntil) {
+      e.stopPropagation();
+      e.preventDefault();
     }
   }
 
-  function resetControlsTimeout() {
-    showControls = true;
-    clearTimeout(controlsTimeout);
-    controlsTimeout = setTimeout(() => {
-      if (isPlaying) {
-        showControls = false;
-      }
-    }, 3000);
-  }
-
-  function handleKeyDown(e) {
-    if (isEditingTitle) return;
-    // Spasi di dalam input/textarea/select/contenteditable = ketik biasa,
-    // bukan toggle (input tag di bawah player). Tombol yang berfokus men-toggle
-    // sendiri via aktivasi native — jangan dobel lewat handler ini.
-    const target = e.target;
-    const tag = target?.tagName;
-    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) return;
-    if (e.key === " " && tag === "BUTTON") return;
-
-    switch (e.key.toLowerCase()) {
-      case " ":
-      case "k":
-        e.preventDefault();
-        togglePlay();
-        break;
-      case "arrowleft":
-        e.preventDefault();
-        skipTime(-SKIP_S);
-        break;
-      case "arrowright":
-        e.preventDefault();
-        skipTime(SKIP_S);
-        break;
-      case "j":
-        e.preventDefault();
-        skipTime(-SKIP_S);
-        break;
-      case "l":
-        e.preventDefault();
-        skipTime(SKIP_S);
-        break;
-      case "arrowup":
-        e.preventDefault();
-        setVolume(volume + 0.1);
-        break;
-      case "arrowdown":
-        e.preventDefault();
-        setVolume(volume - 0.1);
-        break;
-      case "m":
-        e.preventDefault();
-        toggleMute();
-        break;
-      case "f":
-        e.preventDefault();
-        toggleFullscreen();
-        break;
-      case "escape":
-        if (isFullscreen) toggleFullscreen();
-        break;
-    }
+  function handleDblClick(e) {
+    if (!playerEl) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const pos = (e.clientX - rect.left) / rect.width;
+    const delta = pos < 0.35 ? -10 : pos > 0.65 ? 10 : 0;
+    if (!delta) return;
+    const dur = playerEl.duration || Infinity;
+    playerEl.currentTime = Math.max(0, Math.min(dur, (playerEl.currentTime || 0) + delta));
   }
 
   function handleGoBack() {
@@ -280,24 +123,34 @@
     if (video) {
       editedTitle = video.title;
       tagInput = video.tags || "";
+      if (playerEl) playerEl.playsInline = true;
       if (typeof document !== "undefined" && video.title) {
         document.title = `${video.title} — VidMe`;
       }
     }
   });
 
-  onMount(() => {
-    window.addEventListener("keydown", handleKeyDown);
+  // Seek bawaan gesture Vidstack (media-seek-request) dimatikan khusus
+  // pada jendela double-click supaya seek hanya terjadi sekali lewat
+  // handleDblClick. Ditangkap di capture phase wrapper sebelum handler
+  // internal player meneruskannya ke provider.
+  $effect(() => {
+    const w = wrapperEl;
+    if (!w) return;
+    const onSeekRequest = (e) => {
+      if (Date.now() < suppressSeekUntil) {
+        e.stopPropagation();
+      }
+    };
+    w.addEventListener("media-seek-request", onSeekRequest, true);
+    return () => w.removeEventListener("media-seek-request", onSeekRequest, true);
   });
 
   onDestroy(() => {
     if (typeof document !== "undefined") {
       document.title = "VidMe";
     }
-    window.removeEventListener("keydown", handleKeyDown);
     clearTimeout(holdTimer);
-    clearTimeout(controlsTimeout);
-    clearTimeout(feedbackTimer);
   });
 </script>
 
@@ -313,34 +166,28 @@
   </div>
 
   <div
+    bind:this={wrapperEl}
     id="player-wrapper"
     role="region"
     aria-label="Video Player Container"
     class="relative aspect-video w-full overflow-hidden rounded-2xl border border-theme-border bg-black shadow-2xl select-none"
-    onmousemove={resetControlsTimeout}
-    onmouseleave={() => {
-      handlePointerUp();
-      if (isPlaying) showControls = false;
-    }}
     onpointerdown={handlePointerDown}
-    onpointerup={handlePointerUp}
-    onpointercancel={handlePointerUp}
+    onpointerupcapture={handlePointerUpCapture}
+    onpointercancel={handlePointerUpCapture}
+    onclickcapture={handleClickCapture}
+    ondblclick={handleDblClick}
   >
-    <video
-      bind:this={videoEl}
+    <media-player
+      bind:this={playerEl}
+      class="h-full w-full"
       src={`/stream/${appState.activeVideoId}`}
-      class="h-full w-full object-contain cursor-pointer"
-      playsinline
-      onplay={() => (isPlaying = true)}
-      onpause={() => (isPlaying = false)}
-      ontimeupdate={handleTimeUpdate}
-      onwaiting={() => (isBuffering = true)}
-      onseeking={() => (isBuffering = true)}
-      onplaying={() => (isBuffering = false)}
-      oncanplay={() => (isBuffering = false)}
-      onprogress={handleProgress}
-      onclick={resetControlsTimeout}
-    ></video>
+      poster={`/storyboard/${appState.activeVideoId}`}
+      title={video?.title || ""}
+      playsInline
+    >
+      <media-provider></media-provider>
+      <media-video-layout></media-video-layout>
+    </media-player>
 
     {#if isHolding2x}
       <div class="pointer-events-none absolute left-1/2 top-12 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full bg-black/80 px-4 py-1.5 text-sm font-bold tracking-wider text-amber-300 shadow-lg backdrop-blur-md animate-pulse">
@@ -348,167 +195,6 @@
         <span class="material-symbols text-base">fast_forward</span>
       </div>
     {/if}
-
-    {#if skipFeedback}
-      <div class="pointer-events-none absolute top-1/2 z-30 flex -translate-y-1/2 items-center gap-2 rounded-full bg-black/80 px-4 py-2 text-sm font-bold text-white shadow-lg backdrop-blur-md animate-ping {skipFeedback.side === 'left' ? 'left-12' : 'right-12'}">
-        <span>{skipFeedback.text}</span>
-      </div>
-    {/if}
-
-    {#if isBuffering}
-      <div class="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
-        <span class="material-symbols animate-spin text-5xl text-white/90 drop-shadow">progress_activity</span>
-      </div>
-    {/if}
-
-    <div
-      class="absolute inset-0 flex flex-col justify-between bg-gradient-to-t from-black/85 via-transparent to-black/50 p-4 transition-opacity duration-300 {showControls || !isPlaying ? 'opacity-100 z-20 pointer-events-auto' : 'opacity-0 pointer-events-none'}"
-    >
-      <div class="flex items-center gap-3">
-        <button onclick={handleGoBack} class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white hover:bg-white/10" title="Kembali">
-          <span class="material-symbols text-2xl">arrow_back</span>
-        </button>
-        <h1 class="text-base font-semibold text-white drop-shadow md:text-lg line-clamp-1">
-          {video?.title || "Video Player"}
-        </h1>
-      </div>
-
-      <!-- Surface: klik 1x = toggle play/pause; dblclick kiri/kanan = seek 10s;
-           hold tengah >250ms = 2x (fitur Vidme dipertahankan).
-           Zona tanpa tabindex/role button (06-12-26): dulu outline kotak putih
-           muncul setelah klik karena zona berfokus; keyboard ditangani global. -->
-      <div class="flex-1 w-full flex items-stretch pointer-events-auto">
-        <!-- Zona Kiri: Mundur 10s saat klik 2x -->
-        <div
-          aria-label="Mundur 10 detik (klik 2x)"
-          class="w-[30%] cursor-pointer flex items-center justify-start select-none"
-          onclick={handleSurfaceClick}
-          ondblclick={(e) => {
-            e.stopPropagation();
-            skipTime(-SKIP_BIG);
-            showSkipFeedback("-10s", "left");
-          }}
-        ></div>
-
-        <!-- Zona Tengah: klik 1x = play/pause; ikon overlay kecil (keputusan user A) -->
-        <div
-          aria-label="Putar atau jeda"
-          class="flex-1 cursor-pointer flex items-center justify-center select-none"
-          onclick={handleSurfaceClick}
-        >
-          {#if !isPlaying}
-            <span class="material-symbols pointer-events-none text-2xl text-white drop-shadow-lg">play_arrow</span>
-          {/if}
-        </div>
-
-        <!-- Zona Kanan: Maju 10s saat klik 2x -->
-        <div
-          aria-label="Maju 10 detik (klik 2x)"
-          class="w-[30%] cursor-pointer flex items-center justify-end select-none"
-          onclick={handleSurfaceClick}
-          ondblclick={(e) => {
-            e.stopPropagation();
-            skipTime(SKIP_BIG);
-            showSkipFeedback("+10s", "right");
-          }}
-        ></div>
-      </div>
-
-      <div class="flex flex-col gap-2 pointer-events-auto">
-        <div
-          role="slider"
-          tabindex="0"
-          aria-label="Timeline Scrubber"
-          aria-valuemin="0"
-          aria-valuemax={duration || 100}
-          aria-valuenow={currentTime || 0}
-          class="group/timeline relative flex h-5 w-full cursor-pointer items-center touch-none outline-none"
-          onpointerdown={handleScrubberPointerDown}
-          onpointermove={(e) => { handleScrubberPointerMove(e); handleScrubberHover(e); }}
-          onpointerup={handleScrubberPointerUp}
-          onpointercancel={handleScrubberPointerUp}
-          onpointerenter={handleScrubberHover}
-          onpointerleave={() => (hoverTime = null)}
-          onkeydown={(e) => {
-            if (e.key === "ArrowLeft") skipTime(-SKIP_S);
-            if (e.key === "ArrowRight") skipTime(SKIP_S);
-          }}
-        >
-          <div class="relative h-1 w-full rounded-full bg-white/20 transition-all group-hover/timeline:h-1.5">
-            {#if duration}
-              <div
-                class="absolute inset-y-0 left-0 rounded-full bg-white/35"
-                style={`width: ${(bufferedEnd / duration) * 100}%`}
-              ></div>
-            {/if}
-            <div
-              class="h-full rounded-full bg-indigo-500"
-              style={`width: ${duration ? (currentTime / duration) * 100 : 0}%`}
-            ></div>
-            <div
-              class="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow opacity-0 transition-opacity group-hover/timeline:opacity-100 {isScrubbing ? '!opacity-100' : ''}"
-              style={`left: ${duration ? (currentTime / duration) * 100 : 0}%`}
-            ></div>
-          </div>
-          {#if hoverTime !== null}
-            <div
-              class="pointer-events-none absolute -top-8 -translate-x-1/2 rounded-md bg-black/85 px-2 py-0.5 text-[11px] font-medium text-white whitespace-nowrap"
-              style={`left: ${hoverLeftPct}%`}
-            >
-              {fmt(hoverTime)}
-            </div>
-          {/if}
-        </div>
-
-        <div class="flex items-center justify-between text-white">
-          <div class="flex items-center gap-3">
-            <button onclick={togglePlay} class="flex items-center justify-center text-white hover:text-indigo-400" title={isPlaying ? "Pause" : "Play"}>
-              <span class="material-symbols text-2xl">
-                {isPlaying ? "pause" : "play_arrow"}
-              </span>
-            </button>
-
-            <button onclick={() => skipTime(-SKIP_S)} class="flex items-center justify-center text-white/80 hover:text-white" title="Mundur 5s (J)">
-              <span class="material-symbols text-xl">replay_5</span>
-            </button>
-
-            <button onclick={() => skipTime(SKIP_S)} class="flex items-center justify-center text-white/80 hover:text-white" title="Maju 5s (L)">
-              <span class="material-symbols text-xl">forward_5</span>
-            </button>
-
-            <div class="group/volume flex items-center gap-1.5">
-              <button onclick={toggleMute} class="flex items-center justify-center text-white hover:text-indigo-400" title={isMuted ? "Unmute (M)" : "Mute (M)"}>
-                <span class="material-symbols text-xl">
-                  {isMuted || volume === 0 ? "volume_off" : volume < 0.5 ? "volume_down" : "volume_up"}
-                </span>
-              </button>
-              <input
-                type="range"
-                min="0"
-                max="1"
-                step="0.02"
-                value={isMuted ? 0 : volume}
-                oninput={(e) => setVolume(parseFloat(e.currentTarget.value))}
-                class="w-0 opacity-0 transition-all duration-300 group-hover/volume:w-20 group-hover/volume:opacity-100 accent-indigo-500 cursor-pointer"
-                aria-label="Volume"
-              />
-            </div>
-          </div>
-
-          <div class="flex items-center gap-3">
-            <span class="text-xs font-medium text-slate-300">
-              {fmt(currentTime)} / {fmt(duration)}
-            </span>
-
-            <button onclick={toggleFullscreen} class="flex items-center justify-center text-white hover:text-indigo-400" title="Fullscreen (F)">
-              <span class="material-symbols text-xl">
-                {isFullscreen ? "fullscreen_exit" : "fullscreen"}
-              </span>
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
   </div>
 
   <div class="mt-6 rounded-2xl border border-theme-border bg-theme-surface p-6 shadow-sm">

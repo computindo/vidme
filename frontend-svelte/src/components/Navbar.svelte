@@ -8,11 +8,20 @@
   let desktopSearchInput = $state(null);
   let mobileSearchInput = $state(null);
 
+  // vidme-search-paging (16-12-26): ganti kata kunci selalu mulai dari halaman 1.
+  function resetSearchPage() {
+    appState.page = 1;
+    if (typeof window !== "undefined" && window.location.search.includes("page=")) {
+      appState.navigate(window.location.pathname);
+    }
+  }
+
   function handleSearchInput(e) {
     localSearch = e.target.value;
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => {
       appState.searchQuery = localSearch;
+      resetSearchPage();
     }, 200);
   }
 
@@ -24,6 +33,7 @@
   function clearSearch() {
     localSearch = "";
     appState.searchQuery = "";
+    resetSearchPage();
     refocusSearchInput();
   }
 
