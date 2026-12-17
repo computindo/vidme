@@ -7,6 +7,7 @@
   import "vidstack/player/ui";
   import "vidstack/player/layouts/default";
   import "vidstack/player/styles/default/theme.css";
+  import "vidstack/player/styles/default/layouts/audio.css";
   import "vidstack/player/styles/default/layouts/video.css";
 
   const video = $derived(appState.activeVideo);
@@ -14,14 +15,20 @@
   let playerEl = $state(null);
   let wrapperEl = $state(null);
 
+  // vidme-player-demo (17-12-26): player disamakan dengan demo Vidstack
+  // (<media-player> viewType/streamType/logLevel/crossOrigin/playsInline +
+  // <media-provider> berisi <media-poster> + <source> + <media-video-layout>).
+  // Lapisan kustom yang menabrak gesture layout (penyupresi media-seek-request,
+  // handleDblClick, suppressSeekUntil) dibuang; tersisa hanya gesture khas
+  // Vidme: tahan >250ms saat bermain = 2x selama ditahan.
   let isHolding2x = $state(false);
   let holdTimer = null;
-  let wasHolding = false;
-  let previousRate = 1.0;
+  let baseRate = 1;
+  let holdActive = false;
+  let suppressGestureUntil = 0;
 
   let isEditingTitle = $state(false);
   let editedTitle = $state("");
-
   let tagInput = $state("");
 
   function saveTags() {
@@ -39,77 +46,60 @@
       : []
   );
 
-  // vidme-vidstack-player (16-12-26): inti player memakai Vidstack
-  // (<media-player> + Default Layout); backend tetap Rust murni dan sumber
-  // tetap /stream/:id. Klik permukaan, keyboard, scrubber, volume, dan
-  // fullscreen adalah perilaku bawaan Vidstack. Gesture khas Vidme
-  // dipertahankan sebagai lapisan di atas elemen player: tahan >250ms
-  // saat bermain = kecepatan 2x selama ditahan. Double-click seek kanan/kiri
-  // ditangani handleDblClick; seek bawaan gesture Vidstack dimatikan pada
-  // jendela double-click (lihat $effect media-seek-request di bawah).
+  // Pointerdown di atas kontrol (bar bawah: tombol, slider waktu, volume,
+  // settings) tidak boleh memulai hitungan tahan 2x.
+  function isControlPath(e) {
+    const path = typeof e.composedPath === "function" ? e.composedPath() : [];
+    return path.some((n) => n instanceof Element && n.localName === "media-controls");
+  }
+
   function handlePointerDown(e) {
     if (e.button !== 0 && e.pointerType === "mouse") return;
-    // Klik kedua cepat berturut-turut = kandidat double-click: persenjatai
-    // penekanan seek bawaan Vidstack supaya seek hanya terjadi sekali
-    // lewat handleDblClick.
-    const now = Date.now();
-    if (now - lastPointerDownAt < 450) {
-      suppressSeekUntil = now + 800;
-    }
-    lastPointerDownAt = now;
-    wasHolding = false;
+    if (isControlPath(e)) return;
     clearTimeout(holdTimer);
+    holdActive = false;
     holdTimer = setTimeout(() => {
-      if (playerEl && !playerEl.paused) {
-        previousRate = playerEl.playbackRate;
-        playerEl.playbackRate = 2.0;
-        isHolding2x = true;
-        wasHolding = true;
-      }
+      if (!playerEl || playerEl.paused) return;
+      const rate = playerEl.playbackRate;
+      baseRate = rate === 2 ? 1 : rate || 1;
+      playerEl.playbackRate = 2;
+      isHolding2x = true;
+      holdActive = true;
     }, 250);
   }
 
-  let suppressClickUntil = 0;
-  let lastPointerDownAt = 0;
-  let suppressSeekUntil = 0;
+  // Pelepasan tahan selalu ditangkap di window (capture) — berada di atas
+  // listener capture document milik time slider Vidstack yang memanggil
+  // stopImmediatePropagation saat drag, jadi tidak bisa disetop dari sana.
+  function releaseHold() {
+    clearTimeout(holdTimer);
+    if (holdActive) {
+      if (playerEl) playerEl.playbackRate = baseRate || 1;
+      isHolding2x = false;
+      holdActive = false;
+      suppressGestureUntil = Date.now() + 400;
+    }
+  }
 
+  // Setelah tahan 2x dilepas, gesture pointerup/touchend layout (toggle paused)
+  // jangan ikut jalan — cukup sekali di jendela suppressGestureUntil.
   function handlePointerUpCapture(e) {
     clearTimeout(holdTimer);
-    if (isHolding2x && playerEl) {
-      playerEl.playbackRate = previousRate || 1.0;
-      isHolding2x = false;
-      // Vidstack menoggle play/pause pada pointerup gesture-nya — hentikan
-      // di capture phase supaya pelepasan sesudah hold 2x tidak ikut pause.
-      suppressClickUntil = Date.now() + 800;
-      e.stopPropagation();
-      e.preventDefault();
-    }
-    wasHolding = false;
-  }
-
-  function handleClickCapture(e) {
-    if (Date.now() < suppressClickUntil) {
+    if (Date.now() < suppressGestureUntil) {
       e.stopPropagation();
       e.preventDefault();
     }
   }
 
-  function handleDblClick(e) {
-    if (!playerEl) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const pos = (e.clientX - rect.left) / rect.width;
-    const delta = pos < 0.35 ? -10 : pos > 0.65 ? 10 : 0;
-    if (!delta) return;
-    const dur = playerEl.duration || Infinity;
-    playerEl.currentTime = Math.max(0, Math.min(dur, (playerEl.currentTime || 0) + delta));
+  function handleTouchEndCapture(e) {
+    if (Date.now() < suppressGestureUntil) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
   }
 
   function handleGoBack() {
-    if (window.history.length > 1) {
-      window.history.back();
-    } else {
-      appState.navigate("/");
-    }
+    appState.goBack("/");
   }
 
   function saveTitle() {
@@ -130,20 +120,18 @@
     }
   });
 
-  // Seek bawaan gesture Vidstack (media-seek-request) dimatikan khusus
-  // pada jendela double-click supaya seek hanya terjadi sekali lewat
-  // handleDblClick. Ditangkap di capture phase wrapper sebelum handler
-  // internal player meneruskannya ke provider.
+  // Pengaman: pointer lepas di mana pun (di luar player / window blur / drag
+  // keluar) wajib memulihkan kecepatan.
   $effect(() => {
-    const w = wrapperEl;
-    if (!w) return;
-    const onSeekRequest = (e) => {
-      if (Date.now() < suppressSeekUntil) {
-        e.stopPropagation();
-      }
+    const onUp = () => releaseHold();
+    window.addEventListener("pointerup", onUp, true);
+    window.addEventListener("pointercancel", onUp, true);
+    window.addEventListener("blur", onUp);
+    return () => {
+      window.removeEventListener("pointerup", onUp, true);
+      window.removeEventListener("pointercancel", onUp, true);
+      window.removeEventListener("blur", onUp);
     };
-    w.addEventListener("media-seek-request", onSeekRequest, true);
-    return () => w.removeEventListener("media-seek-request", onSeekRequest, true);
   });
 
   onDestroy(() => {
@@ -174,18 +162,24 @@
     onpointerdown={handlePointerDown}
     onpointerupcapture={handlePointerUpCapture}
     onpointercancel={handlePointerUpCapture}
-    onclickcapture={handleClickCapture}
-    ondblclick={handleDblClick}
+    ontouchendcapture={handleTouchEndCapture}
   >
     <media-player
       bind:this={playerEl}
       class="h-full w-full"
-      src={`/stream/${appState.activeVideoId}`}
-      poster={`/storyboard/${appState.activeVideoId}`}
-      title={video?.title || ""}
+      viewType="video"
+      streamType="on-demand"
+      logLevel="warn"
+      crossOrigin
       playsInline
+      keyTarget="document"
+      title={video?.title || ""}
+      poster={`/storyboard/${appState.activeVideoId}`}
     >
-      <media-provider></media-provider>
+      <media-provider>
+        <media-poster class="vds-poster"></media-poster>
+        <source src={`/stream/${appState.activeVideoId}`} type="video/mp4" />
+      </media-provider>
       <media-video-layout></media-video-layout>
     </media-player>
 
