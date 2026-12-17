@@ -16,8 +16,8 @@ pub async fn init_pool(db_path: &str) -> Result<SqlitePool, sqlx::Error> {
         .foreign_keys(true);
 
     // Run migrations on a short-lived pool and close it before serving queries:
-    // ALTER TABLE statements on the same connection would leave prepared
-    // `SELECT *` metadata stale (sqlx statement cache) and panic on row reads.
+    // schema changes on the same connection would leave prepared `SELECT *`
+    // metadata stale (sqlx statement cache) and panic on row reads.
     let migration_pool = SqlitePool::connect_with(options.clone()).await?;
     migrations::run(&migration_pool).await?;
     migration_pool.close().await;
