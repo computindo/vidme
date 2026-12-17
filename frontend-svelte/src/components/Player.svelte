@@ -18,8 +18,8 @@
   // vidme-player-demo (17-12-26): player disamakan dengan demo Vidstack
   // (<media-player> viewType/streamType/logLevel/crossOrigin/playsInline +
   // <media-provider> berisi <media-poster> + <source> + <media-video-layout>).
-  // Lapisan kustom yang menabrak gesture layout (penyupresi media-seek-request,
-  // handleDblClick, suppressSeekUntil) dibuang; tersisa hanya gesture khas
+  // Lapisan kustom yang menabrak gesture layout (penahan event seek, dblclick
+  // kustom, variabel suppress) dibuang; tersisa hanya gesture khas
   // Vidme: tahan >250ms saat bermain = 2x selama ditahan.
   let isHolding2x = $state(false);
   let holdTimer = null;
