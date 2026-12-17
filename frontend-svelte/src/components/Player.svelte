@@ -153,6 +153,8 @@
     </button>
   </div>
 
+  <!-- vidme-no-contextmenu (17-12-26): menu klik-kanan / callout tahan bawaan
+       browser dimatikan untuk seluruh area player (video, poster, kontrol). -->
   <div
     bind:this={wrapperEl}
     id="player-wrapper"
@@ -163,6 +165,7 @@
     onpointerupcapture={handlePointerUpCapture}
     onpointercancel={handlePointerUpCapture}
     ontouchendcapture={handleTouchEndCapture}
+    oncontextmenu={(e) => e.preventDefault()}
   >
     <media-player
       bind:this={playerEl}
@@ -277,3 +280,20 @@
     </div>
   </div>
 </div>
+
+<style>
+  /* vidme-no-contextmenu (17-12-26): matikan menu klik-kanan / callout tahan
+     bawaan browser di area player. <video> dan poster dibuat oleh elemen
+     Vidstack (bukan markup Svelte), jadi pakai :global. */
+  #player-wrapper {
+    -webkit-touch-callout: none;
+  }
+
+  #player-wrapper :global(video),
+  #player-wrapper :global(img) {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-user-drag: none;
+  }
+</style>
