@@ -224,9 +224,26 @@ class GlobalState {
       sessionStorage.setItem("vidme-scroll-pos", String(window.scrollY));
     }
     if (window.location.pathname + window.location.search !== path) {
-      window.history.pushState(null, "", path);
+      // vidme-goback (17-12-26): simpan asal in-app di history.state supaya
+      // tombol Kembali bisa history.back() sungguhan; tanpa ini tidak ada cara
+      // membedakan punya riwayat aplikasi vs deep link.
+      window.history.pushState(
+        { vidmePrev: window.location.pathname + window.location.search },
+        "",
+        path
+      );
     }
     this.parseCurrentUrl();
+  }
+
+  // vidme-goback: kembali ke state sebelumnya bila ada asal in-app, kalau tidak
+  // (deep link / tab baru) mendarat di fallback.
+  goBack(fallback = "/") {
+    if (window.history.state && window.history.state.vidmePrev) {
+      window.history.back();
+    } else {
+      this.navigate(fallback);
+    }
   }
 
   parseCurrentUrl() {

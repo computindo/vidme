@@ -3,7 +3,7 @@
   import { pinVideo, deleteVideo } from "../lib/api.js";
   import { fmt, slugify } from "../lib/utils.js";
 
-  let { video } = $props();
+  let { video, onRemove = null } = $props();
 
   const isSelected = $derived(appState.selectedIds.includes(video.id));
 
@@ -176,6 +176,21 @@
           <span class="material-symbols text-sm">delete</span>
         </button>
       </div>
+    {/if}
+
+    <!-- vidme-album-remove-member (17-12-26): tombol keluarkan dari series,
+         hanya dirender bila pemilik kartu mengirim prop onRemove. -->
+    {#if !appState.isSelectMode && onRemove}
+      <button
+        onclick={(e) => {
+          e.stopPropagation();
+          onRemove();
+        }}
+        class="absolute left-2 top-2 z-20 flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-slate-200 backdrop-blur-md shadow-md transition-all hover:bg-amber-500 hover:text-white"
+        title="Keluarkan dari series"
+      >
+        <span class="material-symbols text-sm">playlist_remove</span>
+      </button>
     {/if}
   </div>
 

@@ -6,6 +6,7 @@
     uploadAlbumCover,
     setAlbumCoverVideo,
     addVideoToAlbum,
+    removeVideoFromAlbum,
   } from "../lib/api.js";
   import VideoCard from "./VideoCard.svelte";
 
@@ -78,13 +79,34 @@
       appState.resolveConfirm(false);
     }
   }
+
+  // vidme-album-remove-member (17-12-26): keluarkan video yang salah masuk
+  // series tanpa menghapus series / video.
+  async function handleRemoveMember(video) {
+    if (!album) return;
+    const current = album;
+    const ok = await appState.askConfirm({
+      title: `Keluarkan "${video.title}" dari series?`,
+      message: "Video hanya dikeluarkan dari series ini; videonya tetap ada di koleksi.",
+      confirmLabel: "Keluarkan",
+      danger: false,
+    });
+    if (!ok) return;
+    appState.setConfirmBusy(true);
+    try {
+      await removeVideoFromAlbum(video.id, current.id);
+    } finally {
+      appState.setConfirmBusy(false);
+      appState.resolveConfirm(false);
+    }
+  }
 </script>
 
 {#if album}
   <div class="mx-auto w-full max-w-7xl px-4 py-6 md:px-8">
     <button
       type="button"
-      onclick={() => appState.navigate("/")}
+      onclick={() => appState.goBack("/series")}
       class="mb-4 flex items-center gap-2 rounded-lg border border-theme-border bg-theme-surface px-3 py-1.5 text-sm font-medium text-slate-200 transition-colors hover:bg-theme-card"
     >
       <span class="material-symbols text-lg">arrow_back</span>
@@ -231,7 +253,7 @@
     {:else}
       <div class="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
         {#each memberVideos as video (video.id)}
-          <VideoCard {video} />
+          <VideoCard {video} onRemove={() => handleRemoveMember(video)} />
         {/each}
       </div>
     {/if}

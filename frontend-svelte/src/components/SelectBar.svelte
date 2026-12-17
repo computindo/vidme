@@ -16,8 +16,16 @@
   let actionsOpen = $state(false);
   let showTagInput = $state(false);
   let tagInput = $state("");
+  // vidme-select-search (17-12-26): kotak cari daftar Series di panel Aksi.
+  let seriesQuery = $state("");
   let panelEl;
   let tagInputEl;
+
+  const filteredAlbums = $derived.by(() => {
+    const q = seriesQuery.trim().toLowerCase();
+    if (!q) return appState.albums;
+    return appState.albums.filter((a) => (a.name || "").toLowerCase().includes(q));
+  });
 
   // Muat album saat select mode aktif
   $effect(() => {
@@ -45,6 +53,7 @@
   function closePanel() {
     actionsOpen = false;
     showTagInput = false;
+    seriesQuery = "";
   }
 
   function togglePanel() {
@@ -195,14 +204,27 @@
             <span>Set Tag</span>
           </button>
 
-          <div class="px-3 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Masukkan Series</div>
+          <!-- vidme-select-search (17-12-26): kotak cari khusus daftar Series. -->
+          <div class="px-2 pb-1 pt-2">
+            <input
+              type="text"
+              bind:value={seriesQuery}
+              placeholder="Cari series..."
+              aria-label="Cari series"
+              class="w-full rounded-lg border border-indigo-500/40 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+            />
+          </div>
+          <div class="px-3 pb-1 pt-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Masukkan Series</div>
           <div class="max-h-32 overflow-y-auto">
-            {#each appState.albums as album (album.id)}
+            {#each filteredAlbums as album (album.id)}
               <button onclick={() => handleAddToAlbum(album.id)} class="menu-item">
                 <span class="material-symbols text-base">photo_library</span>
                 <span class="truncate">{album.name}</span>
               </button>
             {/each}
+            {#if filteredAlbums.length === 0}
+              <p class="px-3 py-2 text-xs text-slate-500">Series tidak ditemukan</p>
+            {/if}
           </div>
           <button onclick={handleCreateAlbum} class="menu-item menu-accent">
             <span class="material-symbols text-base">add</span>
