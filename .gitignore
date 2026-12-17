@@ -4,6 +4,13 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
+# Build output
+target/
+web/dist/
+
+# Local environment
+.env
+
 # Storage and Runtime Video Blobs
 storage/
 /storage/

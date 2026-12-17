@@ -1,0 +1,2 @@
+# Keep clippy usable without relaxing the -D warnings gate in CI.
+too-many-arguments-threshold = 10

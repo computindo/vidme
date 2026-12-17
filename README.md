@@ -1,4 +1,4 @@
-<a href="https://github.com/computindo/vidme"><img src="frontend-svelte/public/icons/icon-192.png" alt="Vidme logo" title="vidme" align="right" height="60px" /></a>
+<a href="https://github.com/computindo/vidme"><img src="web/public/icons/icon-192.png" alt="Vidme logo" title="vidme" align="right" height="60px" /></a>
 
 # Vidme
 
@@ -32,12 +32,13 @@ Vidme ships as a container image on the GitHub Container Registry: `ghcr.io/comp
 docker run -d --name vidme \
   -p 4100:4100 \
   -v vidme-data:/storage \
-  -e WEBDAV_USER=vidme \
-  -e WEBDAV_PASS=change-me \
+  -e ADMIN_USER=admin \
+  -e ADMIN_PASS=change-me \
+  -e CORS_ALLOWED_ORIGINS=http://localhost:4100 \
   ghcr.io/computindo/vidme:latest
 ```
 
-Or with the compose file in this repository:
+Or with the compose file in this repository (copy `.env.template` to `.env` first):
 
 ```bash
 docker compose -f docker/docker-compose.yml up -d
@@ -45,16 +46,19 @@ docker compose -f docker/docker-compose.yml up -d
 
 Then open `http://localhost:4100`.
 
-**Note**: change the default WebDAV credentials (`vidme` / `vidme123`) before exposing the service.
+**Note**: create an admin account on first boot via `ADMIN_USER` / `ADMIN_PASS` (a
+fresh database without these variables warns and refuses writes). Uploads and
+WebDAV require login; WebDAV clients authenticate with a personal WebDAV token
+created from the web UI — there is no shared static password.
 
 ### Build from source
 
 ```bash
 # frontend
-cd frontend-svelte && npm ci && npm run build
+cd web && npm ci && npm run build
 
 # backend
-cd ../backend-rust && cargo build --release
+cd .. && cargo build --release
 ./target/release/vidme-backend   # expects STORAGE_PATH to exist
 ```
 
@@ -66,8 +70,11 @@ Inside the container the frontend is served from `/app/frontend` (see `resolve_f
 |---|---|---|
 | `PORT` | `4100` | Listen port |
 | `STORAGE_PATH` | `/storage` | Database, media, `tus-chunks/` and `webdav-inbox/` |
-| `WEBDAV_USER` | `vidme` | Basic Auth user — change in production |
-| `WEBDAV_PASS` | `vidme123` | Basic Auth password — change in production |
+| `ADMIN_USER` | — | Bootstrap admin username (only used while the users table is empty) |
+| `ADMIN_PASS` | — | Bootstrap admin password (only used while the users table is empty) |
+| `CORS_ALLOWED_ORIGINS` | — | Comma-separated allowed browser origins |
+| `SESSION_TTL_HOURS` | `24` | Session lifetime |
+| `TRUST_DEVICE_DAYS` | `90` | Sliding lifetime for trusted-device sessions |
 | `RUST_LOG` | `vidme_backend=info,tower_http=info` | Log filter (set in the image) |
 
 ## API
@@ -90,9 +97,10 @@ Inside the container the frontend is served from `/app/frontend` (see `resolve_f
 
 ### Project layout
 
-- `backend-rust/` — Rust backend (Axum): `main.rs`, `routes/`, `db/`, `media/`, `config.rs`
-- `frontend-svelte/` — Svelte 5 + Vite + Tailwind SPA; `dist/` is served by the backend
-- `docker/` — `Dockerfile` (multi-stage Rust + frontend build) and `docker-compose.yml`
+- `src/` — Rust backend (Axum): `main.rs`, `routes/`, `db/`, `media/`, `config.rs`
+- `web/` — Svelte 5 + Vite + Tailwind SPA; built to `web/dist` and served by the backend
+- `docker/` — `docker-compose.yml`; the multi-stage `Dockerfile` lives at the repo root
+- `tests/` — integration tests
 
 ### Branches and releases
 

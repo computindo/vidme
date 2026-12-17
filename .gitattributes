@@ -1,0 +1,12 @@
+# Normalize line endings across Windows and Linux checkouts
+* text=auto eol=lf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.mp4 binary
+*.webm binary
+*.gif binary

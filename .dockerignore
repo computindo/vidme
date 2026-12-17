@@ -1,0 +1,31 @@
+# Git & CI
+.git
+.github
+
+# Rust build output
+target/
+
+# Frontend dependencies & build output (built inside the image)
+web/node_modules
+web/dist
+
+# Local runtime state
+storage/
+logs/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.log
+tus-chunks/
+staging/
+transcoded/
+original/
+thumbnails/
+covers/
+webdav-inbox/
+
+# Environment & editor noise
+.env
+.DS_Store
+Thumbs.db
+*.bak

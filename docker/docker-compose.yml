@@ -2,12 +2,12 @@ services:
   vidme:
     image: ghcr.io/computindo/vidme:latest
     container_name: vidme
+    env_file:
+      - ../.env
     environment:
       TZ: Asia/Jakarta
       STORAGE_PATH: /storage
       PORT: 4100
-      WEBDAV_USER: vidme
-      WEBDAV_PASS: vidme123
     ports:
       - "4100:4100"
     volumes:
