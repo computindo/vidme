@@ -21,8 +21,28 @@ const DEFAULT_PAGE_LIMIT: i64 = 50;
 #[derive(Deserialize)]
 pub struct VideoListQuery {
     pub folder_id: Option<String>,
+    // vidme-v020-route: server-side search + filters, all combinable (AND).
+    pub q: Option<String>,
+    pub pinned: Option<String>,
+    pub sort: Option<String>,
+    pub tag: Option<String>,
+    pub orientation: Option<String>,
+    pub uncategorized: Option<String>,
     pub limit: Option<i64>,
     pub offset: Option<i64>,
+}
+
+/// Query flags arrive as `1`/`true`/`yes`/`on`; anything else means off.
+fn flag(value: Option<&str>) -> bool {
+    matches!(
+        value.map(str::trim),
+        Some("1") | Some("true") | Some("yes") | Some("on")
+    )
+}
+
+/// Empty strings are treated as "filter absent".
+fn non_empty(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|v| !v.is_empty())
 }
 
 /// Role gate for mutations: admins may touch anything, an Uploader only the
@@ -57,8 +77,39 @@ pub async fn list_videos(
         .min(MAX_PAGE_LIMIT);
     let offset = query.offset.filter(|o| *o > 0).unwrap_or(0);
 
-    let (items, total) =
-        videos::list_videos_page(&state.pool, query.folder_id.as_deref(), limit, offset).await?;
+    let sort = match non_empty(query.sort.as_deref()) {
+        None => None,
+        Some("recent") => Some("recent"),
+        Some(_) => {
+            return Err(ApiError::bad_request(
+                "invalid_filter",
+                "sort must be recent",
+            ))
+        }
+    };
+    let orientation = match non_empty(query.orientation.as_deref()) {
+        None => None,
+        Some("portrait") => Some("portrait"),
+        Some("landscape") => Some("landscape"),
+        Some(_) => {
+            return Err(ApiError::bad_request(
+                "invalid_filter",
+                "orientation must be portrait or landscape",
+            ))
+        }
+    };
+
+    let filter = videos::VideoFilter {
+        folder_id: non_empty(query.folder_id.as_deref()),
+        q: non_empty(query.q.as_deref()),
+        pinned: flag(query.pinned.as_deref()),
+        orientation,
+        tag: non_empty(query.tag.as_deref()),
+        uncategorized: flag(query.uncategorized.as_deref()),
+        sort,
+    };
+
+    let (items, total) = videos::list_videos_page(&state.pool, &filter, limit, offset).await?;
 
     Ok(Json(Page {
         items,
@@ -66,6 +117,15 @@ pub async fn list_videos(
         limit,
         offset,
     }))
+}
+
+// vidme-v020-route: GET /api/tags — public read, distinct tag + video count.
+pub async fn list_tags(State(state): State<AppState>) -> Result<impl IntoResponse, ApiError> {
+    let tags = videos::list_tags(&state.pool).await.map_err(|e| {
+        tracing::error!("Tag list failed: {}", e);
+        ApiError::internal()
+    })?;
+    Ok(Json(tags))
 }
 
 pub async fn get_video(
@@ -230,11 +290,6 @@ pub async fn delete_video(
         "id": id
     });
     let _ = state.sse_tx.send(sse_msg.to_string());
-    let sse_msg_legacy = serde_json::json!({
-        "type": "video-deleted",
-        "id": id
-    });
-    let _ = state.sse_tx.send(sse_msg_legacy.to_string());
 
     state.suggestions.on_video_deleted(&id).await;
 

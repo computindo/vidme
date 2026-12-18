@@ -1,41 +1,150 @@
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('/fonts/inter-400_700-latin.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/ibm-plex-mono-400-latin.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/ibm-plex-mono-500-latin.woff2') format('woff2');
+}
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-:root {
+/* vidme-v020-theme: satu sumber kebenaran warna. Komponen tidak boleh menulis hex
+   mentah; dark (default) dan light hanya beda di blok ini. */
+:root,
+[data-theme="dark"] {
   color-scheme: dark;
+  --color-bg: #0a0c12;
+  --color-surface: #12141c;
+  --color-card: rgba(20, 23, 34, 0.72);
+  --color-border: rgba(255, 255, 255, 0.09);
+  --color-text: #f4f5fb;
+  --color-muted: #9ca3b8;
+  --color-accent: #1a2ffb;
+  --color-accent-hover: #071bdf;
+  --color-accent-2: #8832f7;
+  --color-acid: #c1ff00;
+  --color-danger: #ff4c41;
+  --aurora-a: rgba(26, 47, 251, 0.42);
+  --aurora-b: rgba(136, 50, 247, 0.34);
+  --aurora-c: rgba(0, 240, 255, 0.18);
+  --scrim: rgba(5, 6, 10, 0.72);
 }
 
+[data-theme="light"] {
+  color-scheme: light;
+  --color-bg: #f0f1fa;
+  --color-surface: #ffffff;
+  --color-card: rgba(255, 255, 255, 0.8);
+  --color-border: rgba(43, 46, 58, 0.12);
+  --color-text: #12141c;
+  --color-muted: #4d5368;
+  --color-accent: #1a2ffb;
+  --color-accent-hover: #071bdf;
+  --color-accent-2: #6d1fd0;
+  --color-acid: #0b7a4b;
+  --color-danger: #c81e14;
+  --aurora-a: rgba(26, 47, 251, 0.2);
+  --aurora-b: rgba(136, 50, 247, 0.18);
+  --aurora-c: rgba(0, 160, 255, 0.14);
+  --scrim: rgba(240, 241, 250, 0.7);
+}
+
+html,
 body {
   margin: 0;
   padding: 0;
-  background-color: #0b1326;
-  color: #f1f5f9;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  min-height: 100%;
+}
+
+body {
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  font-feature-settings: 'cv11', 'ss01';
+  -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
 }
 
-/* Material Symbols Icon Utility */
-.material-symbols {
-  font-family: 'Material Symbols Outlined', sans-serif;
-  font-weight: normal;
-  font-style: normal;
-  font-size: 24px;
-  line-height: 1;
-  letter-spacing: normal;
-  text-transform: none;
-  display: inline-block;
-  white-space: nowrap;
-  word-wrap: normal;
-  direction: ltr;
-  -webkit-font-feature-settings: 'liga';
-  -webkit-font-smoothing: antialiased;
+::selection {
+  background: var(--color-accent);
+  color: #fff;
 }
 
-/* Scrollbar Custom */
+:focus-visible {
+  outline: 2px solid var(--color-acid);
+  outline-offset: 2px;
+}
+
+/* Aurora mesh: pure CSS blobs, no WebGL, pointer-events none (GPU stays for decode). */
+.aurora-mesh {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.aurora-blob {
+  position: absolute;
+  width: 60vmax;
+  height: 60vmax;
+  border-radius: 50%;
+  filter: blur(120px);
+  opacity: 0.9;
+  will-change: transform;
+}
+
+.aurora-blob-1 {
+  top: -22vmax;
+  left: -12vmax;
+  background: radial-gradient(circle at 40% 40%, var(--aurora-a), transparent 68%);
+}
+
+.aurora-blob-2 {
+  top: 18vmax;
+  right: -18vmax;
+  background: radial-gradient(circle at 50% 50%, var(--aurora-b), transparent 66%);
+}
+
+.aurora-blob-3 {
+  bottom: -28vmax;
+  left: 22vmax;
+  background: radial-gradient(circle at 50% 50%, var(--aurora-c), transparent 70%);
+}
+
+.mono-label {
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 0.6875rem;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Scrollbar */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-track {
@@ -43,12 +152,12 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #232636;
+  background: var(--color-border);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #33374d;
+  background: var(--color-muted);
 }
 
 /* Explore More Button — Uiverse.io by vinodjangid07 */
@@ -59,40 +168,40 @@ body {
   align-items: center;
   justify-content: flex-start;
   gap: 10px;
-  background-color: rgb(56, 189, 248);
+  background-color: var(--color-accent);
   border-radius: 30px;
-  color: rgb(19, 19, 19);
+  color: #fff;
   font-weight: 600;
   border: none;
   position: relative;
   cursor: pointer;
-  box-shadow: 5px 5px 10px rgba(0, 0, 0, 0.116);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
   padding-left: 8px;
-  transition-duration: .5s;
+  transition-property: transform, background-color;
+  transition-duration: 0.2s;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.1, 1);
 }
 
 .explore-btn .svgIcon {
   height: 25px;
-  transition-duration: 1.5s;
+  transition-property: transform;
+  transition-duration: 0.5s;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .explore-btn:hover {
-  background-color: rgb(125, 211, 252);
-  transition-duration: .5s;
+  background-color: var(--color-accent-hover);
 }
 
 .explore-btn:active {
   transform: scale(0.97);
-  transition-duration: .2s;
 }
 
 .explore-btn:hover .svgIcon {
   transform: rotate(250deg);
-  transition-duration: 1.5s;
 }
 
-/* vidme-suggest-count: kartu ke-16 hanya tampil di HP (2 kolom) & tablet 4-kolom,
-   supaya baris suggested selalu penuh (16 = 8x2 / 4x4; 15 = 5x3 desktop & 3x5) */
+/* Kartu ke-16 hanya tampil di HP (2 kolom) & tablet 4-kolom */
 .suggested-grid > *:nth-child(16) {
   display: none;
 }
@@ -106,5 +215,14 @@ body {
 @media (min-width: 768px) and (max-width: 1023px) {
   .suggested-grid > *:nth-child(16) {
     display: flex;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
   }
 }

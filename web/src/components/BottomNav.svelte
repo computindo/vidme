@@ -1,47 +1,70 @@
 <script>
   import { appState } from "../lib/state.svelte.js";
+  import { auth } from "../lib/auth.svelte.js";
+  import Icon from "./Icon.svelte";
 
-  const isHomeActive = $derived(!appState.virtualView && !appState.activeFolderId && appState.currentRoute !== "player");
+  const isHomeActive = $derived(
+    appState.currentRoute === "grid" && !appState.virtualView && !appState.activeFolderId && !appState.activeAlbumId
+  );
+
+  const items = $derived([
+    { key: "home", icon: "home", label: "Home", active: isHomeActive, run: () => appState.navigate("/") },
+    {
+      key: "search",
+      icon: "search",
+      label: "Search",
+      active: appState.mobileSearchOpen,
+      run: () => appState.toggleMobileSearch(),
+    },
+    ...(auth.canWrite
+      ? [
+          {
+            key: "upload",
+            icon: "upload",
+            label: "Upload",
+            active: appState.uploadDrawerOpen,
+            run: () => (appState.uploadDrawerOpen = !appState.uploadDrawerOpen),
+          },
+        ]
+      : []),
+    {
+      key: "library",
+      icon: "layers",
+      label: "Library",
+      active: appState.sidebarOpen,
+      run: () => appState.toggleSidebar(),
+    },
+  ]);
 </script>
 
-<!-- vidme-bottomnav-sidebar (16-12-26): bottom bar ikut hilang saat sidebar terbuka di mobile. -->
+<!-- vidme-bottomnav-sidebar: bottom bar ikut hilang saat sidebar terbuka di mobile. -->
 {#if !appState.isSelectMode && !appState.sidebarOpen}
-<nav id="bottomNav" class="fixed inset-x-0 bottom-0 z-40 flex justify-around items-center border-t border-slate-800 bg-[#10182b] p-3 lg:hidden select-none">
-  <button
-    onclick={() => appState.navigate("/")}
-    class="flex flex-col items-center gap-1 text-xs {isHomeActive ? "text-indigo-300 font-semibold" : "text-slate-400 hover:text-white"}"
+  <nav
+    id="bottomNav"
+    aria-label="Navigasi utama"
+    class="fixed inset-x-0 bottom-0 z-40 flex select-none items-stretch justify-around gap-1 border-t border-theme-border bg-theme-surface px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur-xl lg:hidden"
   >
-    <span class="material-symbols text-xl">home</span>
-    <span>Home</span>
-  </button>
-
-  <button
-    onclick={() => appState.toggleMobileSearch()}
-    class="flex flex-col items-center gap-1 text-xs text-slate-400 hover:text-white"
-  >
-    <span class="material-symbols text-xl">search</span>
-    <span>Search</span>
-  </button>
-
-  <button
-    onclick={() => (appState.uploadDrawerOpen = !appState.uploadDrawerOpen)}
-    class="relative flex flex-col items-center gap-1 text-xs text-slate-400 hover:text-white"
-  >
-    <span class="material-symbols text-xl">upload</span>
-    <span>Upload</span>
-    {#if appState.activeUploads.length > 0}
-      <span class="absolute -top-1 right-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
-        {appState.activeUploads.length}
-      </span>
-    {/if}
-  </button>
-
-  <button
-    onclick={() => appState.toggleSidebar()}
-    class="flex flex-col items-center gap-1 text-xs text-slate-400 hover:text-white"
-  >
-    <span class="material-symbols text-xl">video_library</span>
-    <span>Library</span>
-  </button>
-</nav>
+    {#each items as item (item.key)}
+      <button
+        type="button"
+        onclick={item.run}
+        aria-label={item.label}
+        aria-current={item.active ? "page" : undefined}
+        class="flex min-h-11 flex-1 flex-col items-center justify-center gap-1 rounded-xl px-2 py-1 text-[11px] transition-colors duration-200 active:scale-[0.97] {item.active
+          ? 'text-theme-accent-2'
+          : 'text-theme-muted'}">
+        <span class="relative flex items-center justify-center">
+          <Icon name={item.icon} class="h-5 w-5" />
+          {#if item.key === "upload" && appState.activeUploads.length > 0}
+            <span
+              class="tabular absolute -right-2.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-theme-danger px-1 text-[10px] font-bold text-white"
+            >
+              {appState.activeUploads.length}
+            </span>
+          {/if}
+        </span>
+        <span class="font-medium">{item.label}</span>
+      </button>
+    {/each}
+  </nav>
 {/if}

@@ -28,6 +28,7 @@ pub fn create_router(state: AppState) -> Router {
         // Video Routes
         .route("/api/videos", get(videos::list_videos))
         .route("/api/suggestions", get(videos::get_suggestions))
+        .route("/api/tags", get(videos::list_tags))
         .route(
             "/api/videos/:id",
             get(videos::get_video)

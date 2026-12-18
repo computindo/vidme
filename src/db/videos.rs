@@ -1,5 +1,6 @@
-use super::models::{UpdateVideoPayload, Video, VideoMeta};
-use sqlx::SqlitePool;
+use super::models::{TagCount, UpdateVideoPayload, Video, VideoMeta};
+use sqlx::{QueryBuilder, Sqlite, SqlitePool};
+use std::collections::HashMap;
 
 /// Hard ceiling for `?limit=` — one request must never dump an unbounded collection.
 pub const MAX_PAGE_LIMIT: i64 = 500;
@@ -44,46 +45,109 @@ pub async fn list_videos(
 }
 
 /// Paginated listing: returns `(items, total)` for the requested window.
+// vidme-v020-search: one dynamic WHERE shared by every list filter (q, folder_id,
+// pinned, tag, orientation, uncategorized). Every value goes through a bind, never
+// string concatenation, so a tag like "a' OR 1=1" is just text.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct VideoFilter<'a> {
+    pub folder_id: Option<&'a str>,
+    pub q: Option<&'a str>,
+    pub pinned: bool,
+    /// Orientation filter: `Some("portrait")` / `Some("landscape")`.
+    pub orientation: Option<&'a str>,
+    /// Exact comma-separated token match on the `tags` column.
+    pub tag: Option<&'a str>,
+    /// Only videos with `folder_id IS NULL`.
+    pub uncategorized: bool,
+    /// `Some("recent")` → created_at DESC only, otherwise pinned-first default.
+    pub sort: Option<&'a str>,
+}
+
+fn escape_like(input: &str) -> String {
+    input
+        .replace('!', "!!")
+        .replace('%', "!%")
+        .replace('_', "!_")
+}
+
+fn push_filters(qb: &mut QueryBuilder<'_, Sqlite>, f: &VideoFilter<'_>) {
+    qb.push(" WHERE 1 = 1");
+    if let Some(fid) = f.folder_id {
+        qb.push(" AND folder_id = ").push_bind(fid.to_string());
+    }
+    if f.uncategorized {
+        qb.push(" AND folder_id IS NULL");
+    }
+    if let Some(q) = f.q {
+        let needle = format!("%{}%", escape_like(&q.to_lowercase()));
+        qb.push(" AND LOWER(title) LIKE ")
+            .push_bind(needle)
+            .push(" ESCAPE '!'");
+    }
+    if f.pinned {
+        qb.push(" AND is_pinned = 1");
+    }
+    if let Some(orient) = f.orientation {
+        qb.push(match orient {
+            "portrait" => " AND is_portrait = 1",
+            _ => " AND is_portrait = 0",
+        });
+    }
+    if let Some(tag) = f.tag {
+        let needle = format!("%,{},%", escape_like(&tag.trim().to_lowercase()));
+        qb.push(" AND (',' || LOWER(COALESCE(tags, '')) || ',') LIKE ")
+            .push_bind(needle)
+            .push(" ESCAPE '!'");
+    }
+}
+
 pub async fn list_videos_page(
     pool: &SqlitePool,
-    folder_id: Option<&str>,
+    filter: &VideoFilter<'_>,
     limit: i64,
     offset: i64,
 ) -> Result<(Vec<Video>, i64), sqlx::Error> {
     let limit = limit.clamp(1, MAX_PAGE_LIMIT);
     let offset = offset.max(0);
 
-    match folder_id {
-        Some(fid) => {
-            let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM videos WHERE folder_id = ?")
-                .bind(fid)
-                .fetch_one(pool)
-                .await?;
-            let items = sqlx::query_as::<_, Video>(
-                "SELECT * FROM videos WHERE folder_id = ?
-                 ORDER BY is_pinned DESC, created_at DESC LIMIT ? OFFSET ?",
-            )
-            .bind(fid)
-            .bind(limit)
-            .bind(offset)
+    let mut count_qb: QueryBuilder<'_, Sqlite> = QueryBuilder::new("SELECT COUNT(*) FROM videos");
+    push_filters(&mut count_qb, filter);
+    let total: i64 = count_qb.build_query_scalar().fetch_one(pool).await?;
+
+    let mut qb: QueryBuilder<'_, Sqlite> = QueryBuilder::new("SELECT * FROM videos");
+    push_filters(&mut qb, filter);
+    if filter.sort == Some("recent") {
+        qb.push(" ORDER BY created_at DESC");
+    } else {
+        qb.push(" ORDER BY is_pinned DESC, created_at DESC");
+    }
+    qb.push(" LIMIT ").push_bind(limit);
+    qb.push(" OFFSET ").push_bind(offset);
+    let items: Vec<Video> = qb.build_query_as().fetch_all(pool).await?;
+    Ok((items, total))
+}
+
+/// vidme-v020-tags: every distinct tag across the library with its video count.
+pub async fn list_tags(pool: &SqlitePool) -> Result<Vec<TagCount>, sqlx::Error> {
+    let rows: Vec<String> =
+        sqlx::query_scalar("SELECT tags FROM videos WHERE tags IS NOT NULL AND tags <> ''")
             .fetch_all(pool)
             .await?;
-            Ok((items, total))
-        }
-        None => {
-            let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM videos")
-                .fetch_one(pool)
-                .await?;
-            let items = sqlx::query_as::<_, Video>(
-                "SELECT * FROM videos ORDER BY is_pinned DESC, created_at DESC LIMIT ? OFFSET ?",
-            )
-            .bind(limit)
-            .bind(offset)
-            .fetch_all(pool)
-            .await?;
-            Ok((items, total))
+    let mut counts: HashMap<String, i64> = HashMap::new();
+    for row in rows {
+        for raw in row.split(',') {
+            let tag = raw.trim().to_lowercase();
+            if !tag.is_empty() {
+                *counts.entry(tag).or_insert(0) += 1;
+            }
         }
     }
+    let mut out: Vec<TagCount> = counts
+        .into_iter()
+        .map(|(tag, count)| TagCount { tag, count })
+        .collect();
+    out.sort_by(|a, b| b.count.cmp(&a.count).then(a.tag.cmp(&b.tag)));
+    Ok(out)
 }
 
 pub async fn get_video(pool: &SqlitePool, id: &str) -> Result<Option<Video>, sqlx::Error> {

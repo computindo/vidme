@@ -58,6 +58,15 @@ pub struct Video {
     pub fps: Option<f64>,
     pub tags: Option<String>,
     pub created_at: Option<String>,
+    // vidme-v020-model: owner of the upload (role gating in the web UI).
+    pub uploaded_by: Option<String>,
+}
+
+/// vidme-v020-tags: `GET /api/tags` row — distinct tag with its video count.
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct TagCount {
+    pub tag: String,
+    pub count: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]

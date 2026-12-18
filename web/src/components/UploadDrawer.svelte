@@ -2,8 +2,9 @@
   import { onDestroy } from 'svelte';
   import { appState } from '../lib/state.svelte.js';
   import { uploadTusFile } from '../lib/tus.js';
-  import { formatBytes, fmtEta } from '../lib/utils.js';
-  import { fetchVideos } from '../lib/api.js';
+  import { formatBytes } from '../lib/utils.js';
+  import Icon from './Icon.svelte';
+  import UploadQueueItem from './upload/UploadQueueItem.svelte';
 
   let fileInput = $state(null);
   let isDragging = $state(false);
@@ -189,7 +190,7 @@
       nextItem.status = 'done';
       nextItem.displayProgress = 100;
       appState.addToast(`Upload selesai: ${nextItem.title || nextItem.name}`, 'success');
-      fetchVideos();
+      appState.loadVideos();
     } catch (err) {
       if (nextItem.controller.signal.aborted) {
         nextItem.status = 'cancelled';
@@ -209,25 +210,33 @@
 {#if appState.uploadDrawerOpen}
   <div class="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-sm sm:items-center sm:p-4">
     <div
-      class="w-full max-w-xl rounded-t-2xl border border-theme-border bg-theme-surface p-6 shadow-2xl sm:rounded-2xl"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Upload Video"
+      tabindex="-1"
+      class="drawer-panel w-full max-w-xl rounded-t-2xl border border-theme-border bg-theme-surface p-6 shadow-2xl sm:rounded-2xl"
     >
       <div class="flex items-center justify-between border-b border-theme-border pb-4">
-        <h3 class="flex items-center gap-2 text-lg font-bold text-white">
-          <span class="material-symbols text-indigo-400">cloud_upload</span>
+        <h3 class="flex items-center gap-2 text-lg font-bold tracking-tight text-theme-text">
+          <Icon name="upload" class="h-5 w-5 text-theme-accent" />
           <span>Upload Video</span>
         </h3>
         <button
+          type="button"
           onclick={() => (appState.uploadDrawerOpen = false)}
-          class="flex h-8 w-8 items-center justify-center rounded-lg text-theme-muted hover:bg-theme-card hover:text-white"
+          aria-label="Tutup drawer upload"
+          class="-mr-2 flex h-11 w-11 items-center justify-center rounded-lg text-theme-muted transition-colors duration-200 hover:bg-theme-card hover:text-theme-text active:scale-[0.97]"
         >
-          <span class="material-symbols text-xl">close</span>
+          <Icon name="close" class="h-5 w-5" />
         </button>
       </div>
 
       <div
         role="region"
-        aria-label="File Upload Dropzone"
-        class="mt-4 flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-theme-border p-8 text-center transition-colors {isDragging ? 'border-indigo-500 bg-indigo-500/10' : 'hover:border-slate-600 bg-theme-bg/50'}"
+        aria-label="Area unggah berkas"
+        class="mt-4 flex flex-col items-center justify-center rounded-xl border-2 border-dashed p-8 text-center transition-colors duration-200 {isDragging
+          ? 'border-theme-accent bg-theme-card'
+          : 'border-theme-border bg-theme-bg hover:border-theme-accent-2'}"
         ondragover={(e) => {
           e.preventDefault();
           isDragging = true;
@@ -239,13 +248,14 @@
           handleFileSelect(e.dataTransfer.files);
         }}
       >
-        <span class="material-symbols text-4xl text-theme-muted">upload_file</span>
-        <p class="mt-2 text-sm font-medium text-slate-200">
-          Tarik & lepas file video ke sini, atau
+        <Icon name="upload" class="h-9 w-9 text-theme-muted" />
+        <p class="mt-3 text-sm font-medium text-theme-text">
+          Tarik &amp; lepas file video ke sini, atau
         </p>
         <button
+          type="button"
           onclick={() => fileInput?.click()}
-          class="mt-3 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-md hover:bg-indigo-500"
+          class="mt-3 rounded-xl bg-theme-accent px-5 py-2.5 text-xs font-semibold text-white transition-colors duration-200 hover:bg-theme-accent-hover active:scale-[0.97]"
         >
           Pilih File
         </button>
@@ -256,124 +266,47 @@
           class="hidden"
           onchange={(e) => handleFileSelect(e.target.files)}
         />
-        <p class="mt-2 text-[11px] text-theme-muted">
+        <p class="mt-3 text-[11px] text-theme-muted">
           Format wajib: MP4 (Codec H.264). Protokol TUS resumable.
         </p>
       </div>
 
       {#if uploadQueue.length > 0}
-        <div class="mt-6 max-h-56 overflow-y-auto space-y-3 pr-1">
+        <div class="mt-6 max-h-56 space-y-3 overflow-y-auto pr-1">
           {#each uploadQueue as item (item.id)}
-            <div
-              class="rounded-xl border border-theme-border bg-theme-card p-3 shadow-sm"
-              use:trackCard={item.id}
-            >
-              <div class="flex items-start justify-between gap-2 text-xs">
-                {#if item.status === 'staged'}
-                  <div class="flex flex-1 flex-col gap-1.5 min-w-0">
-                    <input
-                      type="text"
-                      bind:value={item.title}
-                      placeholder="Judul video"
-                      class="w-full rounded-lg border border-theme-border bg-theme-bg px-2.5 py-1 text-xs text-white outline-none focus:border-indigo-500"
-                    />
-                    <div class="flex items-center gap-2">
-                      <select
-                        bind:value={item.folderId}
-                        class="rounded border border-theme-border bg-theme-bg px-2 py-0.5 text-[11px] text-slate-300 outline-none focus:border-indigo-500"
-                      >
-                        <option value="">Tanpa Folder</option>
-                        {#each appState.folders as f}
-                          <option value={f.id}>{f.name}</option>
-                        {/each}
-                      </select>
-                      <span class="text-[10px] text-theme-muted truncate">{item.name} &bull; {formatBytes(item.size)}</span>
-                    </div>
-                  </div>
-                {:else}
-                  <div class="flex flex-1 flex-col min-w-0">
-                    <span class="font-semibold text-slate-200 truncate">{item.title || item.name}</span>
-                    <span class="text-[11px] text-theme-muted">{formatBytes(item.size)}</span>
-                  </div>
-                {/if}
-                <button
-                  onclick={() => cancelUpload(item)}
-                  class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-theme-muted hover:bg-theme-border hover:text-white cursor-pointer"
-                  title="Batalkan"
-                >
-                  <span class="material-symbols text-sm">close</span>
-                </button>
-              </div>
-
-              {#if item.status === 'uploading'}
-                <div class="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-800">
-                  <div
-                    class="h-full rounded-full bg-indigo-500 transition-all duration-300"
-                    style={`width: ${item.displayProgress || item.progress}%`}
-                  ></div>
-                </div>
-                <div class="mt-1.5 flex items-center justify-between text-xs text-slate-300">
-                  <span class="font-medium text-slate-200">
-                    {formatBytes(item.bytesSent || 0)} / {formatBytes(item.size)} &bull; {item.progress}%
-                  </span>
-                  <span class="text-xs text-theme-muted">
-                    {formatBytes(item.speed || 0)}/s &bull; ETA: {fmtEta(item.displayEta || item.eta)}
-                  </span>
-                </div>
-                {#if item.speed > 0 && item.chunkSize > 0}
-                  <div class="mt-1 text-[10px] text-theme-muted">
-                    chunk #{item.chunkIndex + 1} sedang terbang &bull; {formatBytes(item.chunkSize)}
-                  </div>
-                {/if}
-              {:else if item.status === 'staged'}
-                <div class="mt-1 flex items-center justify-between text-[11px] text-amber-400">
-                  <span class="flex items-center gap-1">
-                    <span class="material-symbols text-xs">edit_note</span>
-                    <span>Siap diunggah &bull; Tekan tombol Mulai Upload di bawah</span>
-                  </span>
-                </div>
-              {:else if item.status === 'queued'}
-                <div class="mt-1 flex items-center gap-1 text-[11px] text-theme-muted">
-                  <span class="material-symbols text-xs">hourglass_empty</span>
-                  <span>Menunggu giliran antrian...</span>
-                </div>
-              {:else if item.status === 'done'}
-                <div class="mt-1 flex items-center gap-1 text-[11px] font-medium text-emerald-400">
-                  <span class="material-symbols text-sm">check_circle</span>
-                  <span>Selesai &bull; Siap diproses server</span>
-                </div>
-              {:else if item.status === 'error'}
-                <div class="mt-1 text-[11px] text-rose-400">
-                  Error: {item.error}
-                </div>
-              {/if}
+            <div use:trackCard={item.id}>
+              <UploadQueueItem {item} onCancel={() => cancelUpload(item)} />
             </div>
           {/each}
         </div>
       {/if}
 
-      <div class="mt-6 flex items-center justify-between">
+      <div class="mt-6 flex items-center justify-between gap-3">
         {#if stagedCount > 0}
           <button
+            type="button"
             onclick={startUploadAll}
             disabled={isUploading}
-            class="flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-xs font-semibold text-white shadow-lg hover:bg-indigo-500 transition-colors disabled:opacity-50 cursor-pointer"
+            class="flex items-center gap-2 rounded-xl bg-theme-accent px-5 py-2.5 text-xs font-semibold text-white transition-colors duration-200 hover:bg-theme-accent-hover active:scale-[0.97] disabled:opacity-50"
           >
-            <span class="material-symbols text-base">play_arrow</span>
+            <Icon name="play" class="h-4 w-4" filled />
             <span>Mulai Upload ({stagedCount})</span>
           </button>
         {:else if isUploading}
-          <span class="flex items-center gap-2 text-xs font-medium text-indigo-400">
-            <span class="material-symbols animate-spin text-base">progress_activity</span>
+          <span class="flex items-center gap-2 text-xs font-medium text-theme-accent">
+            <Icon name="spinner" class="h-4 w-4 animate-spin" />
             <span>Mengunggah antrian...</span>
           </span>
         {:else}
-          <div></div>
+          <span class="mono-label text-theme-muted">
+            {uploadQueue.length > 0 ? `${uploadQueue.length} berkas di antrian` : 'Belum ada berkas'}
+          </span>
         {/if}
 
         <button
+          type="button"
           onclick={() => (appState.uploadDrawerOpen = false)}
-          class="rounded-xl border border-theme-border px-4 py-2 text-xs font-semibold text-slate-300 hover:bg-theme-card cursor-pointer transition-colors"
+          class="rounded-xl border border-theme-border px-4 py-2 text-xs font-semibold text-theme-text transition-colors duration-200 hover:bg-theme-card active:scale-[0.97]"
         >
           Tutup
         </button>
@@ -381,3 +314,19 @@
     </div>
   </div>
 {/if}
+
+<style>
+  .drawer-panel {
+    animation: drawer-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  @keyframes drawer-in {
+    from {
+      opacity: 0;
+      transform: scale(0.95);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+</style>

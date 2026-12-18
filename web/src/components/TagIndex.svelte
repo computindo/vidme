@@ -1,44 +1,40 @@
 <script>
-  import { appState } from "../lib/state.svelte.js";
-  import { slugify } from "../lib/utils.js";
+  // vidme-v020-aurora: index /tags — daftar tag dari server (appState.tags = [{tag,count}]).
+  import { appState } from '../lib/state.svelte.js';
+  import { slugify } from '../lib/utils.js';
+  import Icon from './Icon.svelte';
 
-  // vidme-tag-index (08-12-26): daftar tag + jumlah video, derive dari videos.tags.
-  const tagList = $derived.by(() => {
-    const counts = new Map();
-    for (const v of appState.videos) {
-      if (!v.tags) continue;
-      for (const raw of v.tags.split(",")) {
-        const t = raw.trim();
-        if (!t) continue;
-        counts.set(t, (counts.get(t) || 0) + 1);
-      }
-    }
-    return Array.from(counts.entries())
-      .map(([name, count]) => ({ name, count, slug: slugify(name) }))
-      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
-  });
+  const tagList = $derived(
+    [...appState.tags].sort((a, b) => (b.count || 0) - (a.count || 0) || a.tag.localeCompare(b.tag))
+  );
 </script>
 
 <div class="mx-auto w-full max-w-7xl px-4 py-6 md:px-8">
-  <div class="mb-6">
-    <h1 class="text-2xl font-bold tracking-tight text-white md:text-3xl">Tags</h1>
-    <p class="mt-1 text-sm text-slate-400">{tagList.length} tag</p>
+  <div class="mb-6 flex items-end justify-between gap-4">
+    <div class="min-w-0">
+      <h1 class="text-2xl font-bold tracking-[-0.03em] text-theme-text md:text-3xl">Tags</h1>
+      <p class="mt-1 text-sm text-theme-muted">Jelajahi video lewat tag</p>
+    </div>
+    <span class="mono-label shrink-0 text-theme-muted">
+      tag <span class="font-semibold text-theme-text tabular">{tagList.length}</span>
+    </span>
   </div>
 
   {#if tagList.length === 0}
-    <div class="flex flex-col items-center justify-center py-24 text-center">
-      <span class="material-symbols text-6xl text-slate-600">sell</span>
-      <p class="mt-4 text-lg font-medium text-slate-300">Belum ada tag</p>
+    <div class="flex flex-col items-center justify-center gap-3 py-24 text-center">
+      <Icon name="tag" class="h-10 w-10 text-theme-muted" />
+      <p class="text-base font-medium text-theme-text">Belum ada tag</p>
     </div>
   {:else}
     <div class="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-      {#each tagList as tag (tag.slug)}
+      {#each tagList as item (item.tag)}
         <button
-          onclick={() => appState.navigate(`/tag/${tag.slug}`)}
-          class="rounded-lg border border-theme-border bg-theme-card px-3 py-3 text-left transition-colors hover:border-indigo-500/60 hover:bg-slate-800 cursor-pointer"
+          type="button"
+          onclick={() => appState.navigate(`/tag/${slugify(item.tag)}`)}
+          class="flex min-h-11 cursor-pointer flex-col items-start gap-0.5 rounded-xl border border-theme-border bg-theme-card px-3 py-2.5 text-left backdrop-blur-sm transition-[transform,background-color,border-color] duration-200 ease-craft-standard hover:border-theme-accent hover:bg-theme-surface active:scale-[0.97]"
         >
-          <p class="truncate text-sm font-medium text-slate-200">#{tag.name}</p>
-          <p class="text-[11px] text-slate-500">{tag.count} video</p>
+          <span class="w-full truncate text-sm font-medium text-theme-text">#{item.tag}</span>
+          <span class="mono-label text-theme-muted tabular">{item.count} video</span>
         </button>
       {/each}
     </div>

@@ -1,8 +1,8 @@
 <script>
   import { onDestroy } from "svelte";
   import { appState } from "../lib/state.svelte.js";
-  import { updateVideoTitle, setVideoTags } from "../lib/api.js";
-  import { fmt, slugify } from "../lib/utils.js";
+  import Icon from "./Icon.svelte";
+  import PlayerInfo from "./PlayerInfo.svelte";
   import "vidstack/player";
   import "vidstack/player/ui";
   import "vidstack/player/layouts/default";
@@ -10,6 +10,9 @@
   import "vidstack/player/styles/default/layouts/audio.css";
   import "vidstack/player/styles/default/layouts/video.css";
 
+  // vidme-v020-theater: player jadi modal overlay (teater) yang hanya hidup
+  // saat appState.playerOpen. Deep-link /v/:id sudah di-fetch state.openVideo;
+  // selama activeVideo belum tiba, tampil skeleton.
   const video = $derived(appState.activeVideo);
 
   let playerEl = $state(null);
@@ -26,25 +29,6 @@
   let baseRate = 1;
   let holdActive = false;
   let suppressGestureUntil = 0;
-
-  let isEditingTitle = $state(false);
-  let editedTitle = $state("");
-  let tagInput = $state("");
-
-  function saveTags() {
-    if (!video) return;
-    const norm = tagInput.split(",").map((t) => t.trim()).filter(Boolean).join(",");
-    const current = (video.tags || "").split(",").map((t) => t.trim()).filter(Boolean).join(",");
-    if (norm !== current) {
-      setVideoTags(video.id, norm);
-    }
-  }
-
-  const videoTagChips = $derived(
-    video?.tags
-      ? video.tags.split(",").map((t) => t.trim()).filter(Boolean).slice(0, 5)
-      : []
-  );
 
   // Pointerdown di atas kontrol (bar bawah: tombol, slider waktu, volume,
   // settings) tidak boleh memulai hitungan tahan 2x.
@@ -98,28 +82,6 @@
     }
   }
 
-  function handleGoBack() {
-    appState.goBack("/");
-  }
-
-  function saveTitle() {
-    if (video && editedTitle.trim() && editedTitle !== video.title) {
-      updateVideoTitle(video.id, editedTitle.trim());
-    }
-    isEditingTitle = false;
-  }
-
-  $effect(() => {
-    if (video) {
-      editedTitle = video.title;
-      tagInput = video.tags || "";
-      if (playerEl) playerEl.playsInline = true;
-      if (typeof document !== "undefined" && video.title) {
-        document.title = `${video.title} — VidMe`;
-      }
-    }
-  });
-
   // Pengaman: pointer lepas di mana pun (di luar player / window blur / drag
   // keluar) wajib memulihkan kecepatan.
   $effect(() => {
@@ -134,152 +96,116 @@
     };
   });
 
+  // Esc menutup teater; input di dalam (judul/tag) menangani Esc sendiri dan
+  // menghentikan propagasi.
+  $effect(() => {
+    if (!appState.playerOpen) return;
+    const onKey = (e) => {
+      if (e.key !== "Escape") return;
+      const t = e.target;
+      if (t instanceof HTMLElement && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
+      e.preventDefault();
+      appState.closeVideo();
+    };
+    // Capture di window: Vidstack mendengarkan keydown di document (keyTarget),
+    // capture-bubble window berjalan lebih awal sehingga Esc tetap sampai.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  });
+
+  $effect(() => {
+    if (video && playerEl) playerEl.playsInline = true;
+  });
+
+  $effect(() => {
+    if (typeof document === "undefined") return;
+    document.title = appState.playerOpen && video?.title ? `${video.title} — VidMe` : "VidMe";
+  });
+
   onDestroy(() => {
-    if (typeof document !== "undefined") {
-      document.title = "VidMe";
-    }
+    if (typeof document !== "undefined") document.title = "VidMe";
     clearTimeout(holdTimer);
   });
 </script>
 
-<div class="mx-auto flex w-full max-w-6xl flex-col px-4 py-4 md:px-8">
-  <div class="mb-4 flex items-center justify-between">
+{#if appState.playerOpen}
+  <div class="theater fixed inset-0 z-[80] overflow-y-auto bg-[var(--scrim)] backdrop-blur-[18px]">
     <button
-      onclick={handleGoBack}
-      class="flex items-center gap-2 rounded-lg border border-theme-border bg-theme-surface px-3 py-1.5 text-sm font-medium text-slate-200 transition-colors hover:bg-theme-card"
-    >
-      <span class="material-symbols text-lg">arrow_back</span>
-      <span>Kembali</span>
-    </button>
-  </div>
+      type="button"
+      tabindex="-1"
+      aria-label="Tutup pemutar"
+      class="fixed inset-0 z-0 h-full w-full cursor-default"
+      onclick={() => appState.closeVideo()}
+    ></button>
 
-  <!-- vidme-no-contextmenu (17-12-26): menu klik-kanan / callout tahan bawaan
-       browser dimatikan untuk seluruh area player (video, poster, kontrol). -->
-  <div
-    bind:this={wrapperEl}
-    id="player-wrapper"
-    role="region"
-    aria-label="Video Player Container"
-    class="relative aspect-video w-full overflow-hidden rounded-2xl border border-theme-border bg-black shadow-2xl select-none"
-    onpointerdown={handlePointerDown}
-    onpointerupcapture={handlePointerUpCapture}
-    onpointercancel={handlePointerUpCapture}
-    ontouchendcapture={handleTouchEndCapture}
-    oncontextmenu={(e) => e.preventDefault()}
-  >
-    <media-player
-      bind:this={playerEl}
-      class="h-full w-full"
-      viewType="video"
-      streamType="on-demand"
-      logLevel="warn"
-      crossOrigin
-      playsInline
-      keyTarget="document"
-      title={video?.title || ""}
-      poster={`/storyboard/${appState.activeVideoId}`}
-    >
-      <media-provider>
-        <media-poster class="vds-poster"></media-poster>
-        <source src={`/stream/${appState.activeVideoId}`} type="video/mp4" />
-      </media-provider>
-      <media-video-layout></media-video-layout>
-    </media-player>
-
-    {#if isHolding2x}
-      <div class="pointer-events-none absolute left-1/2 top-12 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full bg-black/80 px-4 py-1.5 text-sm font-bold tracking-wider text-amber-300 shadow-lg backdrop-blur-md animate-pulse">
-        <span>2x</span>
-        <span class="material-symbols text-base">fast_forward</span>
-      </div>
-    {/if}
-  </div>
-
-  <div class="mt-6 rounded-2xl border border-theme-border bg-theme-surface p-6 shadow-sm">
-    {#if isEditingTitle}
-      <div class="flex items-center gap-2">
-        <input
-          type="text"
-          bind:value={editedTitle}
-          onkeydown={(e) => {
-            if (e.key === "Enter") saveTitle();
-            if (e.key === "Escape") isEditingTitle = false;
-          }}
-          onblur={saveTitle}
-          class="flex-1 rounded-lg border border-indigo-500 bg-theme-bg px-3 py-1.5 text-2xl font-bold text-white focus:outline-none"
-          autofocus
-        />
-        <button
-          onclick={saveTitle}
-          class="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 cursor-pointer"
-        >
-          Simpan
-        </button>
-      </div>
-    {:else}
-      <div class="flex items-center gap-2 group/title">
+    <div class="pointer-events-none relative z-10 mx-auto flex min-h-full w-full max-w-5xl flex-col gap-4 px-4 py-4 md:py-8">
+      <div class="pointer-events-auto flex items-center justify-end">
         <button
           type="button"
-          onclick={() => (isEditingTitle = true)}
-          class="text-left text-2xl font-bold tracking-tight text-white md:text-3xl cursor-pointer hover:text-indigo-300 transition-colors"
-          title="Klik untuk ubah judul"
+          aria-label="Tutup"
+          onclick={() => appState.closeVideo()}
+          class="flex h-11 w-11 items-center justify-center rounded-full border border-theme-border bg-theme-card text-theme-text transition-colors hover:bg-theme-surface active:scale-[0.97]"
         >
-          {video?.title || "Untitled Video"}
-        </button>
-        <button
-          type="button"
-          onclick={() => (isEditingTitle = true)}
-          class="rounded p-1 text-slate-500 hover:text-indigo-300 opacity-0 group-hover/title:opacity-100 transition-opacity cursor-pointer"
-          title="Ubah judul"
-        >
-          <span class="material-symbols text-lg">edit</span>
+          <Icon name="close" class="h-5 w-5" />
         </button>
       </div>
-    {/if}
 
-    <div class="mt-4 flex flex-wrap items-center gap-4 text-sm text-theme-muted">
-      <span>Durasi: {fmt(video?.duration)}</span>
-      <span>&bull;</span>
-      <span>Ukuran: {video?.size_bytes ? (video.size_bytes / 1024 / 1024).toFixed(1) + " MB" : "-"}</span>
-      <span>&bull;</span>
-      <span>Orientasi: {video?.is_portrait ? "Portrait" : "Landscape"}</span>
-    </div>
-
-    <!-- Tag editor -->
-    <div class="mt-4 border-t border-theme-border pt-4">
-      {#if videoTagChips.length > 0}
-        <div class="mb-2 flex flex-wrap gap-1.5">
-          {#each videoTagChips as tag (tag)}
-            <button
-              type="button"
-              onclick={() => appState.navigate(`/tag/${slugify(tag)}`)}
-              class="rounded bg-theme-bg px-2 py-0.5 text-[11px] text-slate-400 transition-colors hover:text-indigo-300 cursor-pointer"
-              title="Lihat tag #{tag}"
+      {#if video}
+        <!-- vidme-no-contextmenu (17-12-26): menu klik-kanan / callout tahan
+             bawaan browser dimatikan untuk seluruh area player. -->
+        {#key appState.activeVideoId}
+          <div
+            bind:this={wrapperEl}
+            id="player-wrapper"
+            role="region"
+            aria-label="Pemutar video"
+            class="pointer-events-auto relative aspect-video w-full max-w-5xl overflow-hidden rounded-2xl border border-theme-border bg-black shadow-2xl select-none"
+            onpointerdown={handlePointerDown}
+            onpointerupcapture={handlePointerUpCapture}
+            onpointercancel={handlePointerUpCapture}
+            ontouchendcapture={handleTouchEndCapture}
+            oncontextmenu={(e) => e.preventDefault()}
+          >
+            <media-player
+              bind:this={playerEl}
+              class="h-full w-full"
+              viewType="video"
+              streamType="on-demand"
+              logLevel="warn"
+              crossOrigin
+              playsInline
+              keyTarget="document"
+              title={video.title || ""}
+              poster={`/storyboard/${appState.activeVideoId}`}
             >
-              #{tag}
-            </button>
-          {/each}
+              <media-provider>
+                <media-poster class="vds-poster"></media-poster>
+                <source src={`/stream/${appState.activeVideoId}`} type="video/mp4" />
+              </media-provider>
+              <media-video-layout></media-video-layout>
+            </media-player>
+
+            {#if isHolding2x}
+              <div class="pointer-events-none absolute left-1/2 top-12 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full bg-black/80 px-4 py-1.5 text-sm font-bold tracking-wider text-amber-300 shadow-lg backdrop-blur-md animate-pulse">
+                <span>2x</span>
+                <Icon name="fast-forward" class="h-4 w-4" />
+              </div>
+            {/if}
+          </div>
+        {/key}
+
+        <div class="pointer-events-auto">
+          <PlayerInfo />
+        </div>
+      {:else}
+        <div class="pointer-events-auto flex aspect-video w-full max-w-5xl flex-col items-center justify-center gap-3 rounded-2xl border border-theme-border bg-theme-surface">
+          <Icon name="spinner" class="h-6 w-6 animate-spin text-theme-muted" />
+          <p class="text-sm font-medium text-theme-muted">Memuat video…</p>
         </div>
       {/if}
-      <div class="flex items-center gap-2">
-        <span class="material-symbols text-base text-slate-500">sell</span>
-        <input
-          type="text"
-          bind:value={tagInput}
-          placeholder="Tag dipisah koma, mis. journey,trip"
-          onkeydown={(e) => e.key === "Enter" && saveTags()}
-          class="flex-1 rounded-lg border border-theme-border bg-theme-bg px-3 py-1.5 text-sm text-slate-100 placeholder:text-slate-600 focus:border-indigo-500 focus:outline-none"
-        />
-        <button
-          type="button"
-          onclick={saveTags}
-          class="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 cursor-pointer"
-        >
-          Simpan Tag
-        </button>
-      </div>
     </div>
   </div>
-</div>
+{/if}
 
 <style>
   /* vidme-no-contextmenu (17-12-26): matikan menu klik-kanan / callout tahan
@@ -287,6 +213,7 @@
      Vidstack (bukan markup Svelte), jadi pakai :global. */
   #player-wrapper {
     -webkit-touch-callout: none;
+    animation: theater-in 220ms cubic-bezier(0.4, 0, 0.1, 1);
   }
 
   #player-wrapper :global(video),
@@ -295,5 +222,29 @@
     -webkit-user-select: none;
     user-select: none;
     -webkit-user-drag: none;
+  }
+
+  .theater {
+    animation: theater-fade 180ms cubic-bezier(0.4, 0, 0.1, 1);
+  }
+
+  @keyframes theater-fade {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes theater-in {
+    from {
+      opacity: 0;
+      transform: scale(0.95);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
   }
 </style>

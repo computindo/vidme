@@ -58,6 +58,7 @@ fn is_public_read(method: &Method, path: &str) -> bool {
     path == "/api/videos"
         || path.starts_with("/api/videos/")
         || path == "/api/suggestions"
+        || path == "/api/tags"
         || path == "/api/folders"
         || path == "/api/albums"
         || path.starts_with("/api/albums/")

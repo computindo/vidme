@@ -1,9 +1,9 @@
 <script>
   import { appState } from "../lib/state.svelte.js";
 
-  // Logo.svelte — lockup tunggal VidMe (Concept 2 "The Stream Box", source
-  // user 14-12-26 verbatim). Dipakai Navbar & Sidebar; gradId unik per
-  // instance karena dua gradient se-id dalam satu DOM tidak valid.
+  // Logo.svelte — lockup tunggal VidMe (Concept 2 "The Stream Box").
+  // Dipakai Navbar & Sidebar; gradId unik per instance karena dua gradient
+  // se-id dalam satu DOM tidak valid. Warna ikut token tema (bukan hex).
   let { symbolClass = "h-8 w-8 shrink-0", textClass = "text-xl", gradId = "vidme-grad-vidme" } = $props();
 </script>
 
@@ -13,13 +13,14 @@
     e.preventDefault();
     appState.navigate("/");
   }}
-  class="flex items-center gap-2 {textClass} font-bold tracking-tight text-white"
+  aria-label="Vidme — ke beranda"
+  class="flex items-center gap-2 {textClass} font-bold tracking-[-0.03em] text-theme-text transition-colors duration-200 active:scale-[0.97]"
 >
   <svg class={symbolClass} viewBox="0 0 256 256" fill="none" aria-hidden="true">
     <defs>
       <linearGradient id={gradId} x1="128" y1="24" x2="128" y2="232" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stop-color="#00F0FF" />
-        <stop offset="100%" stop-color="#0088FF" />
+        <stop offset="0%" style="stop-color: var(--color-accent-2)" />
+        <stop offset="100%" style="stop-color: var(--color-accent)" />
       </linearGradient>
     </defs>
     <path d="M128 24 L218 76 L201 86 L128 44 L55 86 L38 76 Z" fill="url(#{gradId})" />
